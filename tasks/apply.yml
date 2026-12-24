@@ -1,0 +1,98 @@
+---
+# =============================================================================
+# Ansible Role: NFTables - Tasks: Apply Ruleset
+# =============================================================================
+# Validates the complete ruleset and loads it when it differs from the last
+# ruleset that was loaded and confirmed, or when the kernel does not hold it.
+# =============================================================================
+
+- name: NFTables | apply | Validate the complete ruleset
+  become: true
+  ansible.builtin.command:
+    argv:
+      - nft
+      - -c
+      - -f
+      - "{{ __nftables_config_path }}"
+  changed_when: false
+
+- name: NFTables | apply | Find deployed rule files
+  become: true
+  ansible.builtin.find:
+    paths: "{{ __nftables_rules_directory_path }}"
+    patterns: "*.rules"
+    get_checksum: true
+  register: __nftables_deployed_rules
+
+- name: NFTables | apply | Check main configuration file and systemd drop-in
+  become: true
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ __nftables_config_path }}"
+    - "{{ __nftables_systemd_dropin_path }}"
+  register: __nftables_deployed_config
+
+- name: NFTables | apply | Check fingerprint of the last applied ruleset
+  become: true
+  ansible.builtin.command:
+    argv:
+      - cat
+      - "{{ __nftables_applied_marker_path }}"
+  register: __nftables_applied_fingerprint
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: NFTables | apply | Check if the kernel holds the inet filter table
+  become: true
+  ansible.builtin.command:
+    argv:
+      - nft
+      - list
+      - chain
+      - inet
+      - filter
+      - existing
+  register: __nftables_loaded_table
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: NFTables | apply | Set fingerprint of the deployed ruleset
+  ansible.builtin.set_fact:
+    __nftables_ruleset_fingerprint: >-
+      {{ (
+           (__nftables_deployed_rules.files | sort(attribute='path') | map(attribute='path') | list) +
+           (__nftables_deployed_rules.files | sort(attribute='path') | map(attribute='checksum') | list) +
+           (__nftables_deployed_config.results | map(attribute='stat') | map(attribute='checksum', default='absent') | list)
+         ) | join(' ') | hash('sha256') }}
+
+- name: NFTables | apply | Load the ruleset
+  ansible.builtin.include_tasks:
+    file: load.yml
+    apply:
+      tags:
+        - always
+  when:
+    - nftables_service_enabled | bool
+    - not ansible_check_mode
+    - >-
+      (__nftables_loaded_table.rc | default(1)) != 0 or
+      (__nftables_applied_fingerprint.stdout | default('') | trim) != __nftables_ruleset_fingerprint
+
+- name: NFTables | apply | Ensure NFTables service is enabled and started
+  become: true
+  ansible.builtin.service:
+    name: "{{ __nftables_service_name }}"
+    state: started
+    enabled: true
+  when: nftables_service_enabled | bool
+
+- name: NFTables | apply | Ensure NFTables service is disabled and stopped
+  become: true
+  ansible.builtin.service:
+    name: "{{ __nftables_service_name }}"
+    state: stopped
+    enabled: false
+  when: not (nftables_service_enabled | bool)

@@ -1,0 +1,319 @@
+---
+# =============================================================================
+# Ansible Role: NFTables - Molecule Verification Playbook (Lifecycle)
+# =============================================================================
+# Flow:
+# 1. Rendered rules
+# 2. Rejected input
+# 3. Failed run leaves the previous ruleset
+# 4. Ruleset missing in the kernel is loaded again
+# 5. Unconfirmed ruleset is rolled back by the timer
+# 6. Switch to docker-aware mode
+# 7. Disabled service
+# 8. Uninstall
+# =============================================================================
+
+- name: molecule | Verify Role (Lifecycle)
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - vars.yml
+  vars:
+    role_under_test: "{{ playbook_dir }}/../.."
+    rollback_script: "/usr/local/sbin/nftables-ansible-rollback"
+    broken_comment: "{{ 'c' * 129 }}"
+
+  tasks:
+    # -----------------------------------------------------------------------------
+    # 1. Rendered Rules
+    # -----------------------------------------------------------------------------
+    - name: Verify | Get loaded ruleset
+      ansible.builtin.command:
+        cmd: nft list table inet filter
+      register: _filter
+      changed_when: false
+
+    - name: Verify | Get loaded NAT table
+      ansible.builtin.command:
+        cmd: nft list table ip nat
+      register: _nat
+      changed_when: false
+
+    - name: Verify | Show loaded ruleset
+      ansible.builtin.debug:
+        var: _filter.stdout_lines
+
+    - name: Verify | Assert rendered rules
+      ansible.builtin.assert:
+        that:
+          - _filter.stdout is search('reject with tcp reset')
+          - _filter.stdout is search('reject with icmpx (type )?admin-prohibited')
+          - _filter.stdout is search('ct status dnat')
+          - _filter.stdout is search('udp sport 547 udp dport 546')
+          - _filter.stdout is search('ip saddr 192.0.2.0/24 tcp dport . 22, 2222 .')
+          - _filter.stdout is search('ip6 saddr 2001:db8::/32 tcp dport . 22, 2222 .')
+          - _filter.stdout.find('Allow management access') < _filter.stdout.find('jump user_defined_input')
+          - _filter.stdout is search('set input_rule_1_ipv4')
+          - _filter.stdout is search('set input_rule_1_ipv6')
+          - _filter.stdout is search('update @input_rule_1_ipv4 . ip saddr limit rate 30/minute burst 10 packets . accept')
+          - _filter.stdout is search('update @input_rule_1_ipv6 . ip6 saddr limit rate 30/minute burst 10 packets . accept')
+          - _filter.stdout is search('iifname . "eth0", "br-\*" .') or _filter.stdout is search('iifname . "br-\*", "eth0" .')
+          - _filter.stdout is search('iifname "bridge" udp sport 53 udp dport 1024-65535') or
+            _filter.stdout is search('iifname "bridge" udp sport . 53 . udp dport . 1024-65535 .')
+          - _filter.stdout is search('icmp type . timestamp-request, address-mask-request .')
+          - _filter.stdout is search('icmpv6 type (. )?nd-redirect')
+          - _filter.stdout_lines | select('search', 'VRRP peers') | select('search', 'meta l4proto (112|vrrp)') | list | length == 1
+          - _filter.stdout_lines | select('search', 'GRE to the tunnels') | select('search', 'meta l4proto (47|gre)') | list | length == 1
+          - _filter.stdout is search('sctp dport (. )?3868')
+          - _nat.stdout is search('oifname . "eth0", "eth1" .')
+
+    - name: Verify | Get logrotate configuration
+      ansible.builtin.command:
+        cmd: cat /etc/logrotate.d/nftables
+      register: _logrotate
+      changed_when: false
+
+    - name: Verify | Assert hourly archives have unique names
+      ansible.builtin.assert:
+        that:
+          - "'dateformat .%Y-%m-%d-%H' in _logrotate.stdout"
+
+    # -----------------------------------------------------------------------------
+    # 2. Rejected Input
+    # -----------------------------------------------------------------------------
+    - name: Verify | Reject invalid variables
+      ansible.builtin.include_tasks: expect_failure.yml
+      vars:
+        nftables_user_defined_input_rules: "{{ item.rules }}"
+        expected_message: "{{ item.message }}"
+      loop:
+        - message: "must not be empty lists"
+          rules: [{source: [], protocol: "tcp", port: "22", action: "drop"}]
+        - message: "require 'protocol' to be one of"
+          rules: [{protocol: "vrrp", port: "22"}]
+        - message: "requires 'protocol' icmp"
+          rules: [{protocol: "tcp", icmp_type: "echo-request"}]
+        - message: "need IPv4 addresses"
+          rules: [{protocol: "icmp", source: "2001:db8::1"}]
+        - message: "requires 'rate_limit'"
+          rules: [{protocol: "tcp", port: "22", rate_limit_per_source: true}]
+      loop_control:
+        label: "{{ item.message }}"
+
+    # -----------------------------------------------------------------------------
+    # 3. Failed Run Leaves the Previous Ruleset
+    # -----------------------------------------------------------------------------
+    - name: Verify | Get checksums before the failed run
+      ansible.builtin.shell:
+        cmd: sha256sum /etc/nftables/*.rules
+      register: _files_before
+      changed_when: false
+
+    # The base file is valid and deployed last, the user-defined file is invalid
+    - name: Verify | Deploy an invalid rule
+      ansible.builtin.include_tasks: expect_failure.yml
+      vars:
+        nftables_nat_postrouting_enabled: false
+        nftables_user_defined_input_rules:
+          - protocol: "tcp"
+            port: "22"
+            comment: "{{ broken_comment }}"
+        expected_message: "previous one was restored"
+
+    - name: Verify | Get checksums after the failed run
+      ansible.builtin.shell:
+        cmd: sha256sum /etc/nftables/*.rules
+      register: _files_after
+      changed_when: false
+
+    - name: Verify | Assert the files were restored
+      ansible.builtin.assert:
+        that:
+          - _files_before.stdout == _files_after.stdout
+
+    # -----------------------------------------------------------------------------
+    # 4. Ruleset Missing in the Kernel Is Loaded Again
+    # -----------------------------------------------------------------------------
+    - name: Verify | Remove the filter table behind the role's back
+      ansible.builtin.command:
+        cmd: nft delete table inet filter
+      changed_when: true
+
+    - name: Verify | Run the role with unchanged variables
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Verify | Check that the ruleset is loaded
+      ansible.builtin.command:
+        cmd: nft list chain inet filter user_defined_input
+      changed_when: false
+
+    # An interrupted run can leave new files without loading them
+    - name: Verify | Change a rule file without loading it
+      ansible.builtin.lineinfile:
+        path: /etc/nftables/30-user-defined.rules
+        regexp: 'Diameter over SCTP'
+        state: absent
+
+    - name: Verify | Forget the applied fingerprint
+      ansible.builtin.file:
+        path: /var/lib/nftables-ansible/applied
+        state: absent
+
+    - name: Verify | Run the role after the interrupted run
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Verify | Check that the fingerprint is saved again
+      ansible.builtin.stat:
+        path: /var/lib/nftables-ansible/applied
+      register: _applied
+      failed_when: not _applied.stat.exists
+
+    # -----------------------------------------------------------------------------
+    # 5. Unconfirmed Ruleset Is Rolled Back by the Timer
+    # -----------------------------------------------------------------------------
+    - name: Verify | Get ruleset before the unconfirmed change
+      ansible.builtin.command:
+        cmd: nft -s list table inet filter
+      register: _kernel_before
+      changed_when: false
+
+    - name: Verify | Load a blocking ruleset without confirming it
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          {{ rollback_script }} snapshot
+          printf 'flush ruleset\ntable inet filter { chain input { type filter hook input priority 0; policy drop; }; }\n' > /etc/nftables/00-base.rules
+          {{ rollback_script }} arm 5
+          nft -f /etc/nftables/00-base.rules
+      changed_when: true
+
+    - name: Verify | Wait for the rollback
+      ansible.builtin.wait_for:
+        path: /var/lib/nftables-ansible/rolled-back
+        timeout: 30
+
+    - name: Verify | Wait until the rollback finished
+      ansible.builtin.command:
+        cmd: systemctl is-active nftables-ansible-rollback.service
+      register: _rollback_unit
+      until: _rollback_unit.stdout != 'active' and _rollback_unit.stdout != 'activating'
+      retries: 10
+      delay: 1
+      changed_when: false
+      failed_when: false
+
+    - name: Verify | Confirm too late
+      ansible.builtin.command:
+        cmd: "{{ rollback_script }} confirm"
+      register: _late_confirm
+      changed_when: false
+      failed_when: _late_confirm.rc == 0
+
+    - name: Verify | Get ruleset after the rollback
+      ansible.builtin.command:
+        cmd: nft -s list table inet filter
+      register: _kernel_after
+      changed_when: false
+
+    - name: Verify | Get NAT table after the rollback
+      ansible.builtin.command:
+        cmd: nft list table ip nat
+      register: _nat_after
+      changed_when: false
+
+    - name: Verify | Get checksums after the rollback
+      ansible.builtin.shell:
+        cmd: sha256sum /etc/nftables/*.rules
+      register: _files_rolled_back
+      changed_when: false
+
+    - name: Verify | Assert the previous ruleset is back
+      ansible.builtin.assert:
+        that:
+          - _kernel_before.stdout == _kernel_after.stdout
+          - _files_before.stdout == _files_rolled_back.stdout
+          - "'masquerade' in _nat_after.stdout"
+
+    # -----------------------------------------------------------------------------
+    # 6. Switch to Docker-Aware Mode
+    # -----------------------------------------------------------------------------
+    - name: Verify | Create a foreign chain in the ip nat table
+      ansible.builtin.command:
+        cmd: nft add chain ip nat DOCKER
+      changed_when: true
+
+    - name: Verify | Run the role in docker-aware mode
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_docker_aware: true
+
+    - name: Verify | Get ruleset in docker-aware mode
+      ansible.builtin.command:
+        cmd: nft list ruleset
+      register: _aware
+      changed_when: false
+
+    - name: Verify | Assert the old NAT chain is gone and the foreign chain stays
+      ansible.builtin.assert:
+        that:
+          - _aware.stdout is search('table inet nftables_nat')
+          - _aware.stdout is search('chain DOCKER')
+          - _aware.stdout_lines | select('search', 'masquerade') | list | length == 1
+
+    # -----------------------------------------------------------------------------
+    # 7. Disabled Service
+    # -----------------------------------------------------------------------------
+    - name: Verify | Run the role with the service disabled and changed rules
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_docker_aware: true
+        nftables_service_enabled: false
+        nftables_management_access_ports: [22]
+
+    - name: Verify | Get service state
+      ansible.builtin.shell:
+        cmd: systemctl is-active nftables; systemctl is-enabled nftables; nft list tables
+      register: _disabled
+      changed_when: false
+      failed_when: false
+
+    - name: Verify | Assert nothing of the role is loaded
+      ansible.builtin.assert:
+        that:
+          - _disabled.stdout_lines[0] == 'inactive'
+          - _disabled.stdout_lines[1] == 'disabled'
+          - "'table inet filter' not in _disabled.stdout"
+          - "'table inet nftables_nat' not in _disabled.stdout"
+          - "'table ip nat' in _disabled.stdout"
+
+    # -----------------------------------------------------------------------------
+    # 8. Uninstall
+    # -----------------------------------------------------------------------------
+    - name: Verify | Remove the configuration
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_state: "absent"
+
+    - name: Verify | Find files left by the role
+      ansible.builtin.shell:
+        cmd: >
+          ls -d /etc/nftables/*.rules /etc/nftables.conf /etc/sysconfig/nftables.conf /var/lib/nftables-ansible
+          /etc/rsyslog.d/55-nftables.conf /etc/logrotate.d/nftables {{ rollback_script }}
+          /etc/systemd/system/nftables.service.d/10-preserve-foreign-tables.conf 2>/dev/null
+      register: _left
+      changed_when: false
+      failed_when: _left.stdout != ''
+
+    - name: Verify | Install again after the removal
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Verify | Check that the ruleset is loaded after the reinstallation
+      ansible.builtin.command:
+        cmd: nft list chain inet filter user_defined_input
+      changed_when: false

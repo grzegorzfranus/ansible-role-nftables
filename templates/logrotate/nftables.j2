@@ -33,7 +33,13 @@
   {% if nftables_logrotate_options.dateext | default(true) %}
   # Add date to name of archive log files
   dateext
-  dateformat {{ nftables_logrotate_options.dateformat | default('.%Y-%m-%d') }}
+  {% set dateformat = nftables_logrotate_options.dateformat | default('.%Y-%m-%d') %}
+  {% if nftables_logrotate_options.frequency == 'hourly' and '%H' not in dateformat and '%s' not in dateformat %}
+  # The hour keeps the names of hourly archives unique, otherwise logrotate skips the rotation
+  dateformat {{ dateformat }}-%H
+  {% else %}
+  dateformat {{ dateformat }}
+  {% endif %}
   {% endif %}
   # Archive log directory path
   olddir {{ nftables_logrotate_options.archive_directory_path }}

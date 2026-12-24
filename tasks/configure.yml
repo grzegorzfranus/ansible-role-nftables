@@ -2,87 +2,9 @@
 # =============================================================================
 # Ansible Role: NFTables - Tasks: Configuration
 # =============================================================================
-# Configures NFTables service state, directories, configuration files, and rsyslog integration.
+# Creates the log directory and deploys the rsyslog integration.
+# The ruleset itself is deployed and loaded in tasks/acl.yml.
 # =============================================================================
-
-- name: NFTables | configure | Create systemd drop-in directory
-  become: true
-  ansible.builtin.file:
-    path: "{{ __nftables_systemd_dropin_directory }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-  when: >
-    (nftables_docker_aware | default(false) | bool)
-
-- name: NFTables | configure | Deploy systemd drop-in configuration
-  become: true
-  ansible.builtin.template:
-    src: systemd/10-preserve-foreign-tables.conf.j2
-    dest: "{{ __nftables_systemd_dropin_path }}"
-    owner: root
-    group: root
-    mode: "0644"
-  register: __nftables_systemd_dropin_deployed
-  when: >
-    (nftables_docker_aware | default(false) | bool)
-
-- name: NFTables | configure | Remove systemd drop-in configuration
-  become: true
-  ansible.builtin.file:
-    path: "{{ __nftables_systemd_dropin_path }}"
-    state: absent
-  register: __nftables_systemd_dropin_removed
-  when: >
-    not (nftables_docker_aware | default(false) | bool)
-
-- name: NFTables | configure | Reload systemd daemon
-  become: true
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-  when: >
-    (__nftables_systemd_dropin_deployed.changed | default(false) | bool) or
-    (__nftables_systemd_dropin_removed.changed | default(false) | bool)
-
-- name: NFTables | configure | Enable NFTables service on system startup
-  become: true
-  ansible.builtin.service:
-    name: "{{ __nftables_service_name }}"
-    state: started
-    enabled: true
-  when: >
-    (nftables_service_enabled | default(false) | bool)
-
-- name: NFTables | configure | Disable NFTables service on system startup
-  become: true
-  ansible.builtin.service:
-    name: "{{ __nftables_service_name }}"
-    state: stopped
-    enabled: false
-  when: >
-    not (nftables_service_enabled | default(false) | bool)
-
-- name: NFTables | configure | Create directory for rules
-  become: true
-  ansible.builtin.file:
-    path: "{{ __nftables_rules_directory_path }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "0700"
-
-- name: NFTables | configure | Deploy configuration file
-  become: true
-  ansible.builtin.template:
-    src: nftables/nftables.conf.j2
-    dest: "{{ __nftables_config_path }}"
-    owner: root
-    group: root
-    mode: "0600"
-    backup: "{{ nftables_backup_enabled | bool }}"
-    validate: nft -c -f %s
-  notify: NFTables | handlers | Reload nftables service
 
 - name: NFTables | configure | Create directory for log files
   become: true

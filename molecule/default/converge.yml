@@ -160,7 +160,7 @@
         ((ansible_facts['distribution'] == 'Ubuntu' and
           ansible_facts['distribution_version'] in ['24.04', '26.04']) or
          (ansible_facts['distribution'] == 'Rocky' and
-          ansible_facts['distribution_major_version'] == '9')) | bool
+          ansible_facts['distribution_major_version'] in ['9', '10'])) | bool
       }}
 
   tasks:

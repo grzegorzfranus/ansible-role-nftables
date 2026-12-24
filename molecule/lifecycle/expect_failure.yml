@@ -1,0 +1,28 @@
+---
+# =============================================================================
+# Ansible Role: NFTables - Molecule Helper: Expect a Failed Role Run
+# =============================================================================
+# Runs the role and succeeds only when it fails with 'expected_message'.
+# =============================================================================
+
+- name: Verify | Expect the role to fail
+  block:
+    - name: Verify | Run the role
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+
+    - name: Verify | Record the unexpected success
+      ansible.builtin.set_fact:
+        _role_failed: false
+  rescue:
+    - name: Verify | Record the failure
+      ansible.builtin.set_fact:
+        _role_failed: true
+        _role_message: "{{ ansible_failed_result.msg | default('') }}"
+
+- name: Verify | Assert the role failed for the expected reason
+  ansible.builtin.assert:
+    that:
+      - _role_failed
+      - expected_message in _role_message
+    fail_msg: "Expected a failure with '{{ expected_message }}', got '{{ _role_message | default('success') }}'"

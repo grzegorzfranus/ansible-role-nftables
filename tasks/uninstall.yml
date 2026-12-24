@@ -1,0 +1,55 @@
+---
+# =============================================================================
+# Ansible Role: NFTables - Tasks: Uninstall
+# =============================================================================
+# Stops the firewall and removes every file the role manages. Packages and logs
+# stay, because other software (Docker, Fail2ban) can depend on nftables.
+# =============================================================================
+
+- name: NFTables | uninstall | Gather service facts
+  become: true
+  ansible.builtin.service_facts:
+
+# The systemd drop-in is still in place here, so in docker-aware mode stopping the
+# service removes only the tables of the role.
+- name: NFTables | uninstall | Stop and disable NFTables service
+  become: true
+  ansible.builtin.service:
+    name: "{{ __nftables_service_name }}"
+    state: stopped
+    enabled: false
+  when: ansible_facts.services[__nftables_service_name ~ '.service'] is defined
+
+- name: NFTables | uninstall | Remove NFTables configuration
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ __nftables_config_path }}"
+    - "{{ __nftables_rules_directory_path }}/00-base.rules"
+    - "{{ __nftables_rules_directory_path }}/10-firewall.rules"
+    - "{{ __nftables_rules_directory_path }}/20-cluster.rules"
+    - "{{ __nftables_rules_directory_path }}/30-user-defined.rules"
+    - "{{ __nftables_rules_directory_path }}/40-nat.rules"
+    - "{{ __nftables_rollback_script_path }}"
+    - "{{ __nftables_state_directory_path }}"
+    - "{{ __nftables_logrotate_config_path }}"
+
+- name: NFTables | uninstall | Remove systemd drop-in configuration
+  become: true
+  ansible.builtin.file:
+    path: "{{ __nftables_systemd_dropin_path }}"
+    state: absent
+
+- name: NFTables | uninstall | Reload systemd daemon
+  become: true
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: NFTables | uninstall | Remove rsyslog configuration file
+  become: true
+  ansible.builtin.file:
+    path: "{{ __nftables_rsyslog_config_path }}"
+    state: absent
+  notify: NFTables | handlers | Restart rsyslog service

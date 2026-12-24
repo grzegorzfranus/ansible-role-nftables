@@ -55,7 +55,7 @@
             ((ansible_facts['distribution'] == 'Ubuntu' and
               ansible_facts['distribution_version'] in ['24.04', '26.04']) or
              (ansible_facts['distribution'] == 'Rocky' and
-              ansible_facts['distribution_major_version'] == '9')) | bool
+              ansible_facts['distribution_major_version'] in ['9', '10'])) | bool
           }}
 
     # -----------------------------------------------------------------------------
@@ -113,9 +113,8 @@
         path: "{{ item }}"
       register: _config_files_result_
       with_items:
-        - /etc/nftables/nftables.conf
-        - /etc/nftables.conf
-        - /etc/nftables/rules/
+        - "{{ __nftables_config_path }}"
+        - "{{ __nftables_rules_directory_path }}/00-base.rules"
       ignore_errors: true
 
     - name: Verify | Get NFTables ruleset
@@ -353,19 +352,22 @@
         success_msg: "Rendered logrotate configuration contains the expected dateformat directive"
 
     # -----------------------------------------------------------------------------
-    # 7. Test Results Summary
+    # 7. Test Results
     # -----------------------------------------------------------------------------
-    - name: Verify | Summarize test results
-      ansible.builtin.debug:
-        msg: |
-          NFTables Verification Summary:
-          ----------------------------
-          Package Installed: {{ _package_result_.failed | default(true) | ternary('FAIL', 'PASS') }}
-          Binary Available: {{ _binary_result_.rc | default(1) | ternary('FAIL', 'PASS') }}
-          Service Running: {{ _service_result_.failed | default(true) | ternary('FAIL', 'PASS') }}
-          Service Enabled: {{ _service_enabled_result_.failed | default(true) | ternary('FAIL', 'PASS') }}
-          Input Chain: {{ _input_chain_result_.rc | default(1) | ternary('FAIL', 'PASS') }}
-          Output Chain: {{ _output_chain_result_.rc | default(1) | ternary('FAIL', 'PASS') }}
-          Forward Chain: {{ _forward_chain_result_.rc | default(1) | ternary('FAIL', 'PASS') }}
-          Log Directory: {{ _logdir_result_.stat.exists | default(false) | ternary('PASS', 'FAIL') }}
-          Logrotate Config: {{ _logrotate_result_.stat.exists | default(false) | ternary('PASS', 'FAIL') }}
+    - name: Verify | Assert results of all checks
+      ansible.builtin.assert:
+        that:
+          - _package_result_ is not changed
+          - _package_result_ is not failed
+          - _binary_result_.rc == 0
+          - _service_result_ is not changed
+          - _service_result_ is not failed
+          - _service_enabled_result_ is not changed
+          - _service_enabled_result_ is not failed
+          - _input_chain_result_.rc == 0
+          - _output_chain_result_.rc == 0
+          - _forward_chain_result_.rc == 0
+          - _logdir_result_.stat.exists
+          - _logrotate_result_.stat.exists
+        fail_msg: "At least one check of the package, service, chains or logging failed"
+        success_msg: "Package, service, chains and logging verified"
