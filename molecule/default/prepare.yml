@@ -36,3 +36,29 @@
     - name: Prepare | Verify shadow file permissions
       ansible.builtin.debug:
         var: etc_shadow.stdout
+
+    - name: Prepare | Diagnose rsyslog
+      ansible.builtin.shell:
+        cmd: |
+          exec 2>&1
+          uname -a; cat /proc/self/attr/current; echo
+          dnf install -y -q rsyslog >/dev/null
+          grep -i rsys /sys/kernel/security/apparmor/profiles
+          systemctl start rsyslog; systemctl status rsyslog --no-pager -l | head -20
+          journalctl -u rsyslog --no-pager | tail -12
+          echo "== direct"; timeout 3 /usr/sbin/rsyslogd -n; echo "rc=$?"
+          mkdir -p /etc/systemd/system/rsyslog.service.d
+          for o in NoNewPrivileges=no MemoryDenyWriteExecute=no SystemCallFilter= RestrictNamespaces=no ProtectKernelTunables=no ProtectKernelModules=no ProtectControlGroups=no ProtectHome=no RestrictSUIDSGID=no LockPersonality=no RestrictAddressFamilies= SystemCallArchitectures= Type=simple; do
+            printf '[Service]\n%s\n' "$o" > /etc/systemd/system/rsyslog.service.d/t.conf
+            systemctl daemon-reload; systemctl reset-failed rsyslog; systemctl stop rsyslog
+            systemctl start rsyslog >/dev/null 2>&1; echo "$o -> $(systemctl is-active rsyslog)"
+          done
+          dmesg | grep -iE 'apparmor|audit|rsyslog' | tail -12
+          true
+        executable: /bin/bash
+      changed_when: false
+      register: _diag
+
+    - name: Prepare | Show diagnosis
+      ansible.builtin.debug:
+        var: _diag.stdout_lines
