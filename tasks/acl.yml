@@ -6,6 +6,8 @@
 # the previous files and tables, so no half-deployed ruleset stays on the host.
 # =============================================================================
 
+# --- Directories and rollback script ---
+
 - name: NFTables | acl | Create directory for rules
   become: true
   ansible.builtin.file:
@@ -34,8 +36,12 @@
     mode: "0700"
     validate: sh -n %s
 
+# --- Ruleset deployment ---
+
 - name: NFTables | acl | Deploy and load the ruleset
   block:
+    # Justification: Use command module because the snapshot covers files and kernel
+    # tables, and nftables has no native Ansible module.
     - name: NFTables | acl | Save the current ruleset
       become: true
       ansible.builtin.command:
@@ -95,7 +101,7 @@
         backup: "{{ nftables_backup_enabled | bool }}"
         validate: nft -c -f %s
 
-    - name: NFTables | acl | Clear default NFT files with rules (RedHat-specific)
+    - name: NFTables | acl | Remove default NFTables rule files (RedHat)
       become: true
       ansible.builtin.file:
         path: "/etc/nftables/{{ item }}"
@@ -216,6 +222,8 @@
       ansible.builtin.import_tasks: apply.yml
 
   rescue:
+    # Justification: Use command module because the script on the host decides if the
+    # change still has to be undone or if its timer already did it.
     - name: NFTables | acl | Restore the previous ruleset
       become: true
       ansible.builtin.command:

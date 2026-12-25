@@ -1,30 +1,7 @@
-# =============================================================================
-# Ansible Role: NFTables - Molecule Verification Playbook
-# =============================================================================
-# This playbook verifies the installation and configuration of NFTables.
-# It performs comprehensive checks of:
-# - Package installation and versioning
-# - Service status and configuration
-# - Configuration files
-# - Firewall rules installation and functionality
-# - Log management setup
-# - Network connectivity with applied rules
-#
-# Flow:
-# 1. Load variables and gather facts
-# 2. Verify package installation
-# 3. Check service status
-# 4. Validate configuration files
-# 5. Verify firewall rules
-# 6. Test network connectivity
-# 7. Verify logging setup
-# =============================================================================
-
 ---
-# -----------------------------------------------------------------------------
-# 1. Environment Setup
-# -----------------------------------------------------------------------------
-- name: molecule | Verify Role
+# NFTables Molecule — Verify default scenario results.
+
+- name: Molecule | Verify
   hosts: all
   gather_facts: true
 
@@ -58,9 +35,7 @@
               ansible_facts['distribution_major_version'] in ['9', '10'])) | bool
           }}
 
-    # -----------------------------------------------------------------------------
-    # 2. Package Verification
-    # -----------------------------------------------------------------------------
+    # --- Package Verification ---
     - name: Verify | Check if nftables package is installed
       ansible.builtin.package:
         name: nftables
@@ -87,9 +62,7 @@
         var: _version_result_.stdout
       when: _version_result_.rc == 0
 
-    # -----------------------------------------------------------------------------
-    # 3. Service Status Verification
-    # -----------------------------------------------------------------------------
+    # --- Service Status Verification ---
     - name: Verify | Check if nftables service is running
       ansible.builtin.service:
         name: nftables
@@ -105,9 +78,7 @@
       register: _service_enabled_result_
       ignore_errors: true
 
-    # -----------------------------------------------------------------------------
-    # 4. Configuration Verification
-    # -----------------------------------------------------------------------------
+    # --- Configuration Verification ---
     - name: Verify | Check if configuration files exist
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -129,9 +100,7 @@
         var: _ruleset_result_.stdout_lines
       when: _ruleset_result_.rc == 0
 
-    # -----------------------------------------------------------------------------
-    # 5. Firewall Rules Verification
-    # -----------------------------------------------------------------------------
+    # --- Firewall Rules Verification ---
     - name: Verify | Check for input chain
       ansible.builtin.command:
         cmd: nft list chain inet filter input
@@ -322,9 +291,7 @@
         cmd: nft delete table ip foreign_probe
       when: _verify_docker_aware | bool
 
-    # -----------------------------------------------------------------------------
-    # 6. Logging Configuration Verification
-    # -----------------------------------------------------------------------------
+    # --- Logging Configuration Verification ---
     - name: Verify | Check if log directory exists
       ansible.builtin.stat:
         path: "/var/log/nftables"
@@ -351,9 +318,7 @@
         fail_msg: "Rendered logrotate configuration does not contain the expected dateformat directive"
         success_msg: "Rendered logrotate configuration contains the expected dateformat directive"
 
-    # -----------------------------------------------------------------------------
-    # 7. Test Results
-    # -----------------------------------------------------------------------------
+    # --- Test Results ---
     - name: Verify | Assert results of all checks
       ansible.builtin.assert:
         that:

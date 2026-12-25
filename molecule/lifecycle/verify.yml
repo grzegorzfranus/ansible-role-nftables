@@ -1,19 +1,8 @@
 ---
-# =============================================================================
-# Ansible Role: NFTables - Molecule Verification Playbook (Lifecycle)
-# =============================================================================
-# Flow:
-# 1. Rendered rules
-# 2. Rejected input
-# 3. Failed run leaves the previous ruleset
-# 4. Ruleset missing in the kernel is loaded again
-# 5. Unconfirmed ruleset is rolled back by the timer
-# 6. Switch to docker-aware mode
-# 7. Disabled service
-# 8. Uninstall
-# =============================================================================
+# NFTables Molecule — Verify lifecycle scenario results.
+# Changes, breaks and removes the setup of the converge playbook.
 
-- name: molecule | Verify Role (Lifecycle)
+- name: Molecule | Verify (Lifecycle)
   hosts: all
   gather_facts: true
   vars_files:
@@ -24,9 +13,7 @@
     broken_comment: "{{ 'c' * 129 }}"
 
   tasks:
-    # -----------------------------------------------------------------------------
-    # 1. Rendered Rules
-    # -----------------------------------------------------------------------------
+    # --- Rendered Rules ---
     - name: Verify | Get loaded ruleset
       ansible.builtin.command:
         cmd: nft list table inet filter
@@ -78,9 +65,7 @@
         that:
           - "'dateformat .%Y-%m-%d-%H' in _logrotate.stdout"
 
-    # -----------------------------------------------------------------------------
-    # 2. Rejected Input
-    # -----------------------------------------------------------------------------
+    # --- Rejected Input ---
     - name: Verify | Reject invalid variables
       ansible.builtin.include_tasks: expect_failure.yml
       vars:
@@ -100,9 +85,7 @@
       loop_control:
         label: "{{ item.message }}"
 
-    # -----------------------------------------------------------------------------
-    # 3. Failed Run Leaves the Previous Ruleset
-    # -----------------------------------------------------------------------------
+    # --- Failed Run Leaves the Previous Ruleset ---
     - name: Verify | Get checksums before the failed run
       ansible.builtin.shell:
         cmd: sha256sum /etc/nftables/*.rules
@@ -187,9 +170,7 @@
       ansible.builtin.systemd_service:
         daemon_reload: true
 
-    # -----------------------------------------------------------------------------
-    # 4. Ruleset Missing in the Kernel Is Loaded Again
-    # -----------------------------------------------------------------------------
+    # --- Ruleset Missing in the Kernel Is Loaded Again ---
     - name: Verify | Remove the filter table behind the role's back
       ansible.builtin.command:
         cmd: nft delete table inet filter
@@ -226,9 +207,7 @@
       register: _applied
       failed_when: not _applied.stat.exists
 
-    # -----------------------------------------------------------------------------
-    # 5. Unconfirmed Ruleset Is Rolled Back by the Timer
-    # -----------------------------------------------------------------------------
+    # --- Unconfirmed Ruleset Is Rolled Back by the Timer ---
     - name: Verify | Get ruleset before the unconfirmed change
       ansible.builtin.command:
         cmd: nft -s list table inet filter
@@ -292,9 +271,7 @@
           - _files_before.stdout == _files_rolled_back.stdout
           - "'masquerade' in _nat_after.stdout"
 
-    # -----------------------------------------------------------------------------
-    # 6. Switch to Docker-Aware Mode
-    # -----------------------------------------------------------------------------
+    # --- Switch to Docker-Aware Mode ---
     - name: Verify | Create a foreign chain in the ip nat table
       ansible.builtin.command:
         cmd: nft add chain ip nat DOCKER
@@ -319,9 +296,7 @@
           - _aware.stdout is search('chain DOCKER')
           - _aware.stdout_lines | select('search', 'masquerade') | list | length == 1
 
-    # -----------------------------------------------------------------------------
-    # 7. Disabled Service
-    # -----------------------------------------------------------------------------
+    # --- Disabled Service ---
     - name: Verify | Run the role with the service disabled and changed rules
       ansible.builtin.include_role:
         name: "{{ role_under_test }}"
@@ -346,9 +321,7 @@
           - "'table inet nftables_nat' not in _disabled.stdout"
           - "'table ip nat' in _disabled.stdout"
 
-    # -----------------------------------------------------------------------------
-    # 8. Uninstall
-    # -----------------------------------------------------------------------------
+    # --- Uninstall ---
     - name: Verify | Remove the configuration
       ansible.builtin.include_role:
         name: "{{ role_under_test }}"

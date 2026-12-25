@@ -1,20 +1,14 @@
 ---
-# =============================================================================
-# Ansible Role: NFTables - Molecule Convergence Playbook (Lifecycle)
-# =============================================================================
-# Applies the rule fields, policies and protections that the other scenarios do
-# not cover. The verify playbook then changes, breaks and removes this setup.
-# =============================================================================
+# NFTables Molecule — Converge for lifecycle scenario.
+# Applies the rule fields, policies and protections that the other scenarios do not cover.
 
-# 1. Pre-Tasks Setup
-# -----------------------------------------------------------------------------
-- name: molecule | Converge (Lifecycle)
+- name: Molecule | Converge (Lifecycle)
   hosts: all
   vars_files:
     - vars.yml
 
   pre_tasks:
-    # Package Cache Update
+    # --- Package Cache Update ---
     - name: Converge | Update apt cache
       ansible.builtin.apt:
         update_cache: true
@@ -38,7 +32,7 @@
       when: >
         ansible_facts['os_family'] == "RedHat"
 
-    # System Initialization
+    # --- System Initialization ---
     - name: Converge | Wait for systemd to complete initialization
       ansible.builtin.command:
         cmd: systemctl is-system-running
@@ -53,9 +47,7 @@
       changed_when: false
       failed_when: systemctl_status.rc > 1
 
-# -----------------------------------------------------------------------------
-# 2. Role Execution
-# -----------------------------------------------------------------------------
+  # --- Role Execution ---
   tasks:
     - name: Converge | Include NFTables role
       ansible.builtin.include_role:

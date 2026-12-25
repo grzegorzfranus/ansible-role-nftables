@@ -1,27 +1,11 @@
-# =============================================================================
-# Ansible Role: NFTables - Molecule Convergence Playbook
-# =============================================================================
-# This playbook executes the main role functionality in the test environment.
-# It performs the following steps:
-# - Updates package repositories
-# - Ensures system readiness
-# - Executes the NFTables role with test configuration
-#
-# Flow:
-# 1. Update package cache
-# 2. Wait for system initialization
-# 3. Apply NFTables role with test variables
-# =============================================================================
-
 ---
-# -----------------------------------------------------------------------------
-# 1. Pre-Tasks Setup
-# -----------------------------------------------------------------------------
-- name: molecule | Converge
+# NFTables Molecule — Converge for default scenario.
+
+- name: Molecule | Converge
   hosts: all
 
   pre_tasks:
-    # Package Cache Update
+    # --- Package Cache Update ---
     - name: Converge | Update apt cache
       ansible.builtin.apt:
         update_cache: true
@@ -45,7 +29,7 @@
       when: >
         ansible_facts['os_family'] == "RedHat"
 
-    # System Initialization
+    # --- System Initialization ---
     - name: Converge | Wait for systemd to complete initialization
       ansible.builtin.command: systemctl is-system-running
       register: systemctl_status
@@ -59,9 +43,7 @@
       changed_when: false
       failed_when: systemctl_status.rc > 1
 
-# -----------------------------------------------------------------------------
-# 2. Role Execution with Test Variables
-# -----------------------------------------------------------------------------
+  # --- Role Execution with Test Variables ---
   vars:
     # Test configuration for NFTables role
     nftables_configure_logrotate: true

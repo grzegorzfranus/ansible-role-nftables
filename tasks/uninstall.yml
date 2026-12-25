@@ -10,7 +10,7 @@
   become: true
   ansible.builtin.service_facts:
 
-# The systemd drop-in is still in place here, so in docker-aware mode stopping the
+# Note: The systemd drop-in is still in place here, so in docker-aware mode stopping the
 # service removes only the tables of the role.
 - name: NFTables | uninstall | Stop and disable NFTables service
   become: true

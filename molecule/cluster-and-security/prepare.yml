@@ -1,24 +1,7 @@
-# =============================================================================
-# Ansible Role: NFTables - Molecule Preparation Playbook
-# =============================================================================
-# This playbook prepares the test environment for Molecule testing.
-# It performs necessary system preparations before role execution:
-# - Fixes file permissions
-# - Validates system requirements
-# - Sets up required dependencies for firewall testing
-# - Loads kernel modules for NFTables
-#
-# Flow:
-# 1. Fix system file permissions
-# 2. Validate system state
-# 3. Keep rsyslog running in containers (EL 10)
-# =============================================================================
-
 ---
-# -----------------------------------------------------------------------------
-# 1. System File Permissions
-# -----------------------------------------------------------------------------
-- name: molecule | Prepare
+# NFTables Molecule — Prepare cluster-and-security scenario.
+
+- name: Molecule | Prepare
   hosts: all
   gather_facts: false
 
