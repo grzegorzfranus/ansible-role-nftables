@@ -9,9 +9,11 @@
 # from the main input, forward and output chains in the base.rules.j2 file.
 # =============================================================================
 
-{# Renders a quoted interface name, or an anonymous set for a list of names #}
+{# Renders a quoted interface name, or an anonymous set for a list of names. Quotes inside the
+   value are dropped: up to version 3.x a name like "br-*" had to bring its own #}
 {% macro interfaces(value) %}
-{{ '"' ~ value ~ '"' if value is string else '{ "' ~ value | join('", "') ~ '" }' }}
+{% set names = ([value] if value is string else value) | map('replace', '"', '') | list %}
+{{ '"' ~ names[0] ~ '"' if value is string else '{ "' ~ names | join('", "') ~ '" }' }}
 {%- endmacro %}
 {# Declares the dynamic sets that hold one rate limit bucket per source address #}
 {% macro render_rate_limit_sets(rules, chain_name) %}

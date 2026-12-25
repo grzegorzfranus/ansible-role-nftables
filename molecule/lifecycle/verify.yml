@@ -47,6 +47,8 @@
           - _filter.stdout is search('iifname . "eth0", "br-\*" .') or _filter.stdout is search('iifname . "br-\*", "eth0" .')
           - _filter.stdout is search('iifname "bridge" udp sport 53 udp dport 1024-65535') or
             _filter.stdout is search('iifname "bridge" udp sport . 53 . udp dport . 1024-65535 .')
+          - _filter.stdout is search('iifname "veth\*" tcp dport')
+          - _filter.stdout is search('iifname . "tap0", "tap1" . tcp dport')
           - _filter.stdout is search('icmp type . timestamp-request, address-mask-request .')
           - _filter.stdout is search('icmpv6 type (. )?nd-redirect')
           - _filter.stdout_lines | select('search', 'VRRP peers') | select('search', 'meta l4proto (112|vrrp)') | list | length == 1

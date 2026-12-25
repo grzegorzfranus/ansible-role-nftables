@@ -47,6 +47,16 @@ nftables_user_defined_input_rules:
     port: "1024-65535"
     action: "accept"
     comment: "Interface named like a keyword"
+  - in_interface: '"veth*"'
+    protocol: "tcp"
+    port: "2202"
+    action: "drop"
+    comment: "Interface with its own quotes"
+  - in_interface: ['"tap0"', "tap1"]
+    protocol: "tcp"
+    port: "2202"
+    action: "drop"
+    comment: "Interface list with its own quotes"
   - protocol: "icmp"
     icmp_type: "timestamp-request, address-mask-request"
     action: "drop"

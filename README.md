@@ -384,7 +384,7 @@ To disable this protection or customize the ranges, modify this variable in your
 | `nftables_user_defined_output_rules` | List of user-defined output rules | `[]` |
 
 **User-defined rule fields:**
-- `in_interface` (optional): Input interface matching (`iifname`). Valid for `input` and `forward` rules only; specifying on `output` rules will fail validation (string or list of strings, `*` at the end matches a prefix, e.g. `"br-*"`)
+- `in_interface` (optional): Input interface matching (`iifname`). Valid for `input` and `forward` rules only; specifying on `output` rules will fail validation (string or list of strings, `*` at the end matches a prefix, e.g. `"br-*"`; quotes inside the value, needed up to version 3.x, are ignored)
 - `out_interface` (optional): Output interface matching (`oifname`). Valid for `forward` and `output` rules only; specifying on `input` rules will fail validation (string or list of strings)
 - `source` (optional): Source IP address/network (string or list of strings for multiple sources)
 - `destination` (optional): Destination IP address/network (string or list of strings for multiple destinations)
