@@ -1,0 +1,9 @@
+---
+# =============================================================================
+# Ansible Role: NFTables - Tasks: Reset Connection
+# =============================================================================
+# Kept in its own file because 'meta: reset_connection' does not support 'when'.
+# =============================================================================
+
+- name: NFTables | reset_connection | Close the current connection
+  ansible.builtin.meta: reset_connection

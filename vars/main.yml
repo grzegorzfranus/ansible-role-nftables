@@ -15,6 +15,9 @@
 #   2. Package Settings
 #   3. Directory Paths
 #   4. Logging Configuration
+#   5. Supported Releases
+#   6. Ruleset Apply & Rollback
+#   7. Rule Rendering
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -56,3 +59,59 @@ __nftables_logrotate_config_path: "/etc/logrotate.d/nftables"
 # Path to rsyslog configuration file for NFTables
 # Using prefix 55- to ensure proper ordering and avoid conflicts with other configs
 __nftables_rsyslog_config_path: "/etc/rsyslog.d/55-nftables.conf"
+
+# -----------------------------------------------------------------------------
+# 5. Supported Releases
+# -----------------------------------------------------------------------------
+# Oldest supported release per distribution, with the OS family as a fallback for
+# EL derivatives. Older releases are rejected in tasks/assert.yml.
+__nftables_minimum_versions:
+  Debian: "12"
+  Ubuntu: "24.04"
+  RedHat: "9"
+
+# -----------------------------------------------------------------------------
+# 6. Ruleset Apply & Rollback
+# -----------------------------------------------------------------------------
+# Directory with the snapshot of the previous ruleset and the applied fingerprint
+__nftables_state_directory_path: "/var/lib/nftables-ansible"
+
+# File with the fingerprint of the last ruleset that was loaded and confirmed
+__nftables_applied_marker_path: "{{ __nftables_state_directory_path }}/applied"
+
+# Helper script that takes the snapshot, confirms the change or rolls it back
+# Placed in /usr/local/sbin because systemd must be able to execute it under SELinux
+__nftables_rollback_script_path: "/usr/local/sbin/nftables-ansible-rollback"
+
+# Name of the transient systemd timer and service that roll an unconfirmed change back
+__nftables_rollback_unit_name: "nftables-ansible-rollback"
+
+# -----------------------------------------------------------------------------
+# 7. Rule Rendering
+# -----------------------------------------------------------------------------
+# Protocols that support source and destination ports
+__nftables_port_protocols:
+  - "tcp"
+  - "udp"
+  - "sctp"
+
+# Protocol numbers of names nft resolves only through /etc/protocols, which minimal
+# systems do not ship. Other names are passed to nft unchanged.
+__nftables_protocol_numbers:
+  igmp: 2
+  ipip: 4
+  gre: 47
+  ospf: 89
+  vrrp: 112
+
+# Idle time after which a source address leaves a per-source rate limit set
+# At least one full period, so that removing the entry never resets a used limit early
+__nftables_rate_limit_timeouts:
+  second: "1m"
+  minute: "1h"
+  hour: "1d"
+  day: "7d"
+
+# All user-defined rules of the three chains, used by the assertions
+__nftables_user_defined_rules: >-
+  {{ nftables_user_defined_input_rules + nftables_user_defined_forward_rules + nftables_user_defined_output_rules }}

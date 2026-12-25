@@ -30,3 +30,4 @@
   ansible.builtin.service:
     name: "{{ __nftables_service_name }}"
     state: reloaded
+  when: nftables_service_enabled | bool

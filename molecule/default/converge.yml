@@ -27,6 +27,10 @@
         update_cache: true
         cache_valid_time: 600
       changed_when: false
+      register: _apt_cache
+      retries: 5
+      delay: 15
+      until: _apt_cache is succeeded
       when: >
         ansible_facts['os_family'] == "Debian"
 
@@ -34,6 +38,10 @@
       ansible.builtin.dnf:
         update_cache: true
       changed_when: false
+      register: _dnf_cache
+      retries: 5
+      delay: 15
+      until: _dnf_cache is succeeded
       when: >
         ansible_facts['os_family'] == "RedHat"
 
@@ -160,7 +168,7 @@
         ((ansible_facts['distribution'] == 'Ubuntu' and
           ansible_facts['distribution_version'] in ['24.04', '26.04']) or
          (ansible_facts['distribution'] == 'Rocky' and
-          ansible_facts['distribution_major_version'] == '9')) | bool
+          ansible_facts['distribution_major_version'] in ['9', '10'])) | bool
       }}
 
   tasks:

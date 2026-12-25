@@ -90,8 +90,9 @@
           - "'Allow mandatory ICMPv6 control messages' in _filter_table_.stdout"
           - "_filter_table_.stdout.find('jump cluster_input') != -1"
           - "_filter_table_.stdout.find('jump security_protection') != -1"
-          - "_filter_table_.stdout.find('jump cluster_input') < _filter_table_.stdout.find('jump security_protection')"
-        fail_msg: "Mandatory ICMPv6 rules are missing or jump security_protection is not placed after jump cluster_input."
+          - "_filter_table_.stdout.find('jump security_protection') < _filter_table_.stdout.find('jump cluster_input')"
+          - "_filter_table_.stdout.find('jump cluster_input') < _filter_table_.stdout.find('jump reserved_ranges')"
+        fail_msg: "Mandatory ICMPv6 rules are missing or cluster_input is not placed between security_protection and reserved_ranges."
         success_msg: "Mandatory ICMPv6 rules and security chain ordering verified successfully."
 
     # -----------------------------------------------------------------------------
@@ -101,6 +102,7 @@
       ansible.builtin.assert:
         that:
           - "'chain security_protection {' in _filter_table_.stdout"
+          - "'chain reserved_ranges {' in _filter_table_.stdout"
           - "'ip frag-off' in _filter_table_.stdout"
           - "'ip length < 20' in _filter_table_.stdout"
           - "'tcp flags' in _filter_table_.stdout"

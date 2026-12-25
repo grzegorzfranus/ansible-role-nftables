@@ -6,8 +6,9 @@
 # All default values documented here can be overridden in inventory or playbooks.
 #
 # Supported OS distributions:
-# - Ubuntu 26.04 (Resolute), 24.04 (Noble), 22.04 (Jammy)
+# - Ubuntu 26.04 (Resolute), 24.04 (Noble)
 # - Debian 13 (Trixie), 12 (Bookworm)
+# - EL10: Rocky Linux 10, RHEL 10, AlmaLinux 10
 # - EL9: Rocky Linux 9, RHEL 9, AlmaLinux 9
 #
 # Sections:
@@ -19,6 +20,7 @@
 #   6. Cluster Communication Settings
 #   7. User-Defined Rules Settings
 #   8. NAT Rules Settings
+#   9. Management Access & Rollback
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -26,7 +28,13 @@
 # -----------------------------------------------------------------------------
 # Role execution control and basic service configuration
 
-# Enable/disable NFTables service on boot
+# Desired state of the role: 'absent' stops the firewall and removes the files the role manages
+# Packages and collected logs are kept
+# Valid values: present, absent
+nftables_state: "present"
+
+# Enable/disable NFTables service on boot. When false, the rules are deployed and validated,
+# but the service is stopped and nothing is loaded
 # Valid values: true, false
 nftables_service_enabled: true
 
@@ -38,12 +46,14 @@ nftables_configure_logrotate: true
 # Applies to every file the role writes: the main configuration, the rules files, the
 # rsyslog drop-in and the logrotate drop-in. Set to false where the ruleset is generated
 # from version-controlled inventory: the previous content is recoverable from source
-# control, and a backup left in the rules directory still matches the include glob, so a
-# stale copy can be loaded alongside the current ruleset on the next reload.
+# control, and the role never removes old backups. Backups are never loaded: their names
+# end with '~', so they do not match the '*.rules' include.
 # Valid values: true, false
 nftables_backup_enabled: true
 
 # Additional rule set configurations (malformed packets, invalid TCP flags, port scan prevention)
+# These checks run before the accept rules. Blocking of nftables_blocked_reserved_ranges runs
+# after them, so it only matters for traffic no rule accepted
 # Valid values: true, false
 nftables_configure_security_rules: false
 
@@ -53,9 +63,13 @@ nftables_configure_security_rules: false
 nftables_docker_aware: false
 
 # Enable or disable IPv6 address support in cluster and user-defined rules
-# When false (default), only IPv4 addresses and CIDRs are accepted.
+# When false (default), only IPv4 addresses and CIDRs are accepted and all IPv6 is dropped.
 # Valid values: true, false
 nftables_ipv6_enabled: false
+
+# Enable/disable DHCPv6 client traffic; requires nftables_ipv6_enabled
+# Valid values: true, false
+nftables_dhcpv6_client_enabled: false
 
 # Container interfaces (examples docker0, cni0, flannel.1) allowed for container egress
 # and inter-container traffic in Docker-aware mode
@@ -63,7 +77,7 @@ nftables_ipv6_enabled: false
 nftables_docker_aware_bridge_interfaces:
   - "docker0"
 
-# Flag indicating whether a system reboot is required during execution
+# Reboot the system at the end of the role. The reboot happens on every run while this is true
 # Valid values: true, false
 nftables_reboot_required: false
 
@@ -105,6 +119,7 @@ nftables_logrotate_options:
   # Valid values: valid directory path string
   archive_directory_path: "/var/log/nftables"
   # How often to rotate logs (options: hourly, daily, weekly, monthly)
+  # Note: 'hourly' needs logrotate itself to run every hour, distributions run it once a day
   # Valid values: hourly, daily, weekly, monthly
   frequency: "daily"
   # Number of rotated log files to keep
@@ -124,6 +139,7 @@ nftables_logrotate_options:
   dateext: true
   # Date suffix appended to rotated log filenames when dateext is enabled
   # Default preserves the historical suffix; the fleet standard "-%Y%m%d" is pinned in inventory
+  # With 'hourly' frequency "-%H" is appended when the format has neither %H nor %s
   # Valid values: non-empty strftime format string, e.g. ".%Y-%m-%d", "-%Y%m%d"
   dateformat: ".%Y-%m-%d"
   # Note: copytruncate is always enabled to ensure continuous logging without service interruption
@@ -131,6 +147,8 @@ nftables_logrotate_options:
 # -----------------------------------------------------------------------------
 # 3. Base Filter Chain Policies
 # -----------------------------------------------------------------------------
+# nftables itself knows only accept and drop. With 'reject' the role sets the drop policy and
+# ends the chain with a reject rule
 # Default policy for the base filter input chain (traffic destined for this host)
 # Valid values: accept, drop, reject
 nftables_input_default_policy: "drop"
@@ -269,6 +287,12 @@ nftables_user_defined_forward_enabled: false
 # Valid values: true, false
 nftables_user_defined_output_enabled: false
 
+# Accept forwarded connections that a DNAT rule already translated (port forwarding of this
+# role, published ports of Docker or K3s). User-defined forward rules are evaluated first and
+# can still deny them
+# Valid values: true, false
+nftables_forward_accept_dnat: false
+
 # User-defined input rules
 # Example:
 #   nftables_user_defined_input_rules:
@@ -299,6 +323,21 @@ nftables_user_defined_output_enabled: false
 #       log: true
 #       counter: true
 #       comment: "Allow management access from admin IPs"
+#     - in_interface: ["eth0", "eth1"]
+#       protocol: "tcp"
+#       port: 443
+#       rate_limit: "30/minute"
+#       burst: 10
+#       rate_limit_per_source: true
+#       action: "accept"
+#       comment: "Allow HTTPS, limited separately for every source address"
+#     - protocol: "icmp"
+#       icmp_type: "timestamp-request"
+#       action: "drop"
+#       comment: "Drop ICMP timestamp requests"
+#     - protocol: "vrrp"
+#       action: "accept"
+#       comment: "Allow VRRP between routers"
 # Valid values: list of rule dictionaries (see documentation for supported fields)
 nftables_user_defined_input_rules: []
 
@@ -447,3 +486,29 @@ nftables_nat_output_rules: []
 #       comment: "SNAT for multiple internal subnets to specific external networks"
 # Valid values: list of rule dictionaries (see documentation for supported fields)
 nftables_nat_postrouting_rules: []
+
+# -----------------------------------------------------------------------------
+# 9. Management Access & Rollback
+# -----------------------------------------------------------------------------
+# Accept management connections (SSH) before cluster and user-defined rules are evaluated
+# Off by default, because it would open the port on hosts that limit SSH in their own rules
+# Valid values: true, false
+nftables_management_access_enabled: false
+
+# TCP ports of the management access rule
+# Valid values: non-empty list of integers in the 1-65535 range
+nftables_management_access_ports:
+  - 22
+
+# Addresses allowed to use the management access rule; an empty list allows every address
+# Valid values: list of valid IP address or CIDR strings (IPv6 requires nftables_ipv6_enabled)
+nftables_management_access_sources: []
+
+# Restore the previous ruleset automatically when Ansible cannot open a new connection to the
+# host after a change. The timer runs on the host, so it works without any connection
+# Valid values: true, false
+nftables_rollback_enabled: true
+
+# Time (in seconds) Ansible has to open a new connection before the change is rolled back
+# Valid values: integer >= 10
+nftables_rollback_timeout: 120

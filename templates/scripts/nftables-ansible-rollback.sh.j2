@@ -1,0 +1,171 @@
+#jinja2: trim_blocks: True, lstrip_blocks: True
+#!/bin/sh
+{{ ansible_managed | comment }}
+
+# =============================================================================
+# NFTables Ruleset Snapshot and Rollback Helper
+# =============================================================================
+# Used by the Ansible role while it applies a new ruleset:
+#   snapshot       save the current files and the tables owned by the role
+#   arm SECONDS    mark a change as unconfirmed; roll it back after SECONDS
+#                  unless it is confirmed (0 starts no timer)
+#   confirm        accept the change; fails when it was already rolled back
+#   abort          undo the change after a failed run
+#   rollback       undo an unconfirmed change (called by the timer)
+#   cleanup        remove NAT rules the current ruleset no longer owns
+#
+# The rename of the 'armed' marker decides between 'confirm' and 'rollback', so
+# only one of them can win.
+# =============================================================================
+
+set -u
+export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+STATE_DIR="{{ __nftables_state_directory_path }}"
+SNAPSHOT="${STATE_DIR}/snapshot"
+RULES_DIR="{{ __nftables_rules_directory_path }}"
+CONFIG="{{ __nftables_config_path }}"
+DROPIN="{{ __nftables_systemd_dropin_path }}"
+UNIT="{{ __nftables_rollback_unit_name }}"
+SELF="{{ __nftables_rollback_script_path }}"
+
+say() {
+    echo "$1"
+    logger -t "${UNIT}" -- "$1" 2>/dev/null || true
+}
+
+table_exists() {
+    nft list tables | grep -qx "table $1 $2"
+}
+
+is_legacy() {
+    grep -q '^flush ruleset' "$1/00-base.rules" 2>/dev/null
+}
+
+save_table() {
+    table_exists "$1" "$2" || return 0
+    nft -s list table "$1" "$2" > "$3"
+}
+
+restore_table() {
+    _tx="${STATE_DIR}/restore.nft"
+    {
+        echo "table $1 $2"
+        echo "delete table $1 $2"
+        if [ -s "$3" ]; then cat "$3"; fi
+    } > "${_tx}"
+    if ! nft -f "${_tx}"; then
+        say "Cannot restore table $1 $2, removing it so that the host stays reachable"
+        nft delete table "$1" "$2" 2>/dev/null || true
+    fi
+    rm -f "${_tx}"
+}
+
+restore_file() {
+    if [ -e "$1" ]; then cp -a "$1" "$2"; else rm -f "$2"; fi
+}
+
+restore_files() {
+    [ -d "${SNAPSHOT}/rules" ] || return 0
+    find "${RULES_DIR}" -maxdepth 1 -type f -name '*.rules' -delete
+    cp -a "${SNAPSHOT}/rules/." "${RULES_DIR}/"
+    restore_file "${SNAPSHOT}/main.conf" "${CONFIG}"
+    if [ -e "${SNAPSHOT}/dropin.conf" ]; then mkdir -p "$(dirname "${DROPIN}")"; fi
+    restore_file "${SNAPSHOT}/dropin.conf" "${DROPIN}"
+    systemctl daemon-reload
+}
+
+restore_kernel() {
+    # A legacy ruleset flushes every table, so 'ip nat' has to be restored as well
+    if is_legacy "${RULES_DIR}"; then restore_table ip nat "${SNAPSHOT}/ip_nat.nft"; fi
+    restore_table inet nftables_nat "${SNAPSHOT}/inet_nat.nft"
+    restore_table inet filter "${SNAPSHOT}/inet_filter.nft"
+}
+
+stop_timer() {
+    systemctl stop "${UNIT}.timer" 2>/dev/null || true
+}
+
+rollback() {
+    mv "${STATE_DIR}/armed" "${STATE_DIR}/rolled-back" 2>/dev/null || return 0
+    restore_kernel
+    restore_files
+    rm -f "${STATE_DIR}/applied"
+    say "The unconfirmed ruleset was rolled back to the previous one"
+}
+
+snapshot() {
+    # An interrupted run left an unconfirmed change: never save it as a good state
+    if [ -e "${STATE_DIR}/armed" ]; then stop_timer; rollback; fi
+    _new="${STATE_DIR}/snapshot.new"
+    rm -rf "${STATE_DIR}/snapshot.new"
+    mkdir -p "${_new}/rules" || return 1
+    if [ -d "${RULES_DIR}" ]; then
+        find "${RULES_DIR}" -maxdepth 1 -type f -name '*.rules' -exec cp -a {} "${_new}/rules/" \; || return 1
+    fi
+    if [ -e "${CONFIG}" ]; then cp -a "${CONFIG}" "${_new}/main.conf" || return 1; fi
+    if [ -e "${DROPIN}" ]; then cp -a "${DROPIN}" "${_new}/dropin.conf" || return 1; fi
+    save_table inet filter "${_new}/inet_filter.nft" || return 1
+    save_table inet nftables_nat "${_new}/inet_nat.nft" || return 1
+    save_table ip nat "${_new}/ip_nat.nft" || return 1
+    rm -rf "${STATE_DIR}/snapshot"
+    mv "${_new}" "${SNAPSHOT}"
+}
+
+arm() {
+    rm -f "${STATE_DIR}/rolled-back"
+    : > "${STATE_DIR}/armed" || return 1
+    [ "$1" -gt 0 ] || return 0
+    systemctl reset-failed "${UNIT}.service" "${UNIT}.timer" 2>/dev/null || true
+    systemd-run --quiet --collect --unit="${UNIT}" --on-active="${1}s" \
+        --timer-property=AccuracySec=1s "${SELF}" rollback
+}
+
+confirm() {
+    stop_timer
+    if ! mv "${STATE_DIR}/armed" "${STATE_DIR}/confirmed" 2>/dev/null; then
+        echo "The new ruleset was not confirmed in time and was rolled back" >&2
+        return 1
+    fi
+    rm -f "${STATE_DIR}/confirmed"
+}
+
+abort() {
+    stop_timer
+    if [ -e "${STATE_DIR}/armed" ]; then
+        rollback
+    elif [ -e "${STATE_DIR}/rolled-back" ]; then
+        echo "The new ruleset blocked the connection to the host, so the host restored the previous one"
+    else
+        restore_files
+    fi
+    rm -f "${STATE_DIR}/rolled-back"
+}
+
+cleanup() {
+    # A legacy ruleset flushes everything on load, so nothing can be left behind
+    if is_legacy "${RULES_DIR}"; then return 0; fi
+    if [ ! -e "${RULES_DIR}/40-nat.rules" ] && table_exists inet nftables_nat; then
+        nft delete table inet nftables_nat && echo "removed table inet nftables_nat"
+    fi
+    # 'ip nat' may also hold chains of Docker or K3s: remove only the role's own chains,
+    # and only right after the switch from the legacy mode
+    if grep -q '^table ip nat' "${SNAPSHOT}/rules/40-nat.rules" 2>/dev/null; then
+        for _chain in prerouting output postrouting; do
+            if nft list chain ip nat "${_chain}" >/dev/null 2>&1; then
+                nft flush chain ip nat "${_chain}" && nft delete chain ip nat "${_chain}" &&
+                    echo "removed chain ip nat ${_chain}"
+            fi
+        done
+        if table_exists ip nat && ! nft list table ip nat | grep -q 'chain '; then
+            nft delete table ip nat && echo "removed table ip nat"
+        fi
+    fi
+    return 0
+}
+
+case "${1:-}" in
+    snapshot|confirm|abort|rollback|cleanup) "$1" ;;
+    arm) arm "${2:-0}" ;;
+    *) echo "Usage: $0 snapshot|arm SECONDS|confirm|abort|rollback|cleanup" >&2; exit 2 ;;
+esac
