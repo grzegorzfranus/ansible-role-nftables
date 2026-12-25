@@ -1610,6 +1610,6 @@
       - nftables_rollback_enabled is boolean
       - nftables_rollback_timeout is defined
       - nftables_rollback_timeout is integer
-      - nftables_rollback_timeout >= 10
-    fail_msg: "nftables_rollback_enabled must be a boolean and nftables_rollback_timeout an integer >= 10"
+      - nftables_rollback_timeout >= 30
+    fail_msg: "nftables_rollback_enabled must be a boolean and nftables_rollback_timeout an integer >= 30"
     success_msg: "Rollback settings validated"

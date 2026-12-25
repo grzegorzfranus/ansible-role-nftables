@@ -4,61 +4,72 @@
 # =============================================================================
 # Loads the ruleset and confirms it over a new connection. When the control node
 # cannot reconnect, a systemd timer on the host restores the previous ruleset.
+#
+# Ansible starts a task only after every host finished the previous one. No task
+# between the load and the confirmation may therefore wait long for a blocked host,
+# otherwise the healthy hosts run out of time and roll back as well.
 # =============================================================================
 
-- name: NFTables | load | Arm the rollback of the new ruleset
+- name: NFTables | load | Load the ruleset with an armed rollback
   become: true
   ansible.builtin.command:
     argv:
       - "{{ __nftables_rollback_script_path }}"
-      - arm
+      - apply
       - "{{ nftables_rollback_enabled | bool | ternary(nftables_rollback_timeout, 0) }}"
-  changed_when: false
+  changed_when: true
 
-# 'reloaded' starts the unit when it is not running yet, so the first load already
-# uses the deployed ruleset and never the default one of the distribution.
-- name: NFTables | load | Load the ruleset into the kernel
-  become: true
-  ansible.builtin.service:
-    name: "{{ __nftables_service_name }}"
-    state: reloaded
-
-- name: NFTables | load | Verify that the ruleset is loaded
+# The result is checked by the confirmation. A blocked host can hang here on its first
+# ruleset, because the kernel did not track the open connection before.
+- name: NFTables | load | Wait until the ruleset is loaded
   become: true
   ansible.builtin.command:
     argv:
-      - nft
-      - list
-      - chain
-      - inet
-      - filter
-      - existing
+      - "{{ __nftables_rollback_script_path }}"
+      - loaded
+  timeout: 15
+  register: __nftables_loaded
+  ignore_errors: true
+  ignore_unreachable: true
   changed_when: false
 
-- name: NFTables | load | Confirm the ruleset over a new connection
+# The open connection would survive a ruleset that blocks new ones
+- name: NFTables | load | Close the current connection
+  ansible.builtin.include_tasks:
+    file: reset_connection.yml
+    apply:
+      tags:
+        - always
   when: nftables_rollback_enabled | bool
-  block:
-    # The open connection would survive a ruleset that blocks new ones
-    - name: NFTables | load | Close the current connection
-      ansible.builtin.include_tasks:
-        file: reset_connection.yml
-        apply:
-          tags:
-            - always
 
-    # Waits longer than the rollback, so that a blocked host becomes reachable again
-    # and the next task reports what happened.
-    - name: NFTables | load | Wait for a new connection
-      ansible.builtin.wait_for_connection:
-        timeout: "{{ nftables_rollback_timeout + 60 }}"
+- name: NFTables | load | Confirm the new ruleset over a new connection
+  become: true
+  ansible.builtin.command:
+    argv:
+      - "{{ __nftables_rollback_script_path }}"
+      - confirm
+  timeout: "{{ (nftables_rollback_timeout / 2) | int }}"
+  register: __nftables_confirmation
+  ignore_errors: true
+  ignore_unreachable: true
+  changed_when: false
 
-- name: NFTables | load | Confirm the new ruleset
+# Every healthy host is confirmed at this point, so waiting for the others is safe.
+# Waits longer than the rollback, so that a blocked host becomes reachable again and the
+# next task reports what happened.
+- name: NFTables | load | Wait for a host without a confirmation
+  ansible.builtin.wait_for_connection:
+    timeout: "{{ nftables_rollback_timeout + 60 }}"
+  when: __nftables_confirmation.rc | default(1) != 0
+
+- name: NFTables | load | Confirm the new ruleset after the wait
   become: true
   ansible.builtin.command:
     argv:
       - "{{ __nftables_rollback_script_path }}"
       - confirm
   changed_when: false
+  when: __nftables_confirmation.rc | default(1) != 0
 
 - name: NFTables | load | Remove NAT rules left by the previous configuration
   become: true

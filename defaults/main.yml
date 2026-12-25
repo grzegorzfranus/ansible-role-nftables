@@ -10,6 +10,7 @@
 # - Debian 13 (Trixie), 12 (Bookworm)
 # - EL10: Rocky Linux 10, RHEL 10, AlmaLinux 10
 # - EL9: Rocky Linux 9, RHEL 9, AlmaLinux 9
+# - Amazon Linux 2023
 #
 # Sections:
 #   1. General Settings
@@ -510,5 +511,6 @@ nftables_management_access_sources: []
 nftables_rollback_enabled: true
 
 # Time (in seconds) Ansible has to open a new connection before the change is rolled back
-# Valid values: integer >= 10
+# Raise it for large inventories (or use serial), because all hosts load the ruleset together
+# Valid values: integer >= 30
 nftables_rollback_timeout: 120

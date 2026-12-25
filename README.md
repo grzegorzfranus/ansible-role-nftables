@@ -17,12 +17,12 @@ This Ansible role installs, configures, hardens, and manages NFTables, the moder
 - 🛟 **Automatic Rollback**: Restores the previous ruleset when Ansible cannot open a new connection after a change
 - 🔑 **Management Access Rule**: Optional SSH rule that is evaluated before all other custom rules
 - 🛑 **Conflict Service Mitigation**: Automatically detects, stops, and disables conflicting firewall daemons (`firewalld`, `iptables`, `ip6tables`, `ufw`, `netfilter-persistent`)
-- 🧪 **Molecule Tested**: Multi-distribution testing across Ubuntu 26.04/24.04, Debian 13/12, and Rocky Linux 10/9
+- 🧪 **Molecule Tested**: Multi-distribution testing across Ubuntu 26.04/24.04, Debian 13/12, Rocky Linux 10/9, and Amazon Linux 2023
 - 🔄 **Idempotent & Safe Execution**: Validates every rule file and the complete ruleset via `nft -c -f` before loading it
 
 ## 🎯 Architecture
 
-The role structures firewall rules into a modular hierarchy inside `/etc/nftables/`. The main configuration file (`/etc/nftables.conf`, or `/etc/sysconfig/nftables.conf` on EL) includes these files in strict lexicographical order:
+The role structures firewall rules into a modular hierarchy inside `/etc/nftables/`. The main configuration file (`/etc/nftables.conf`, or `/etc/sysconfig/nftables.conf` on EL and Amazon Linux) includes these files in strict lexicographical order:
 
 ```mermaid
 flowchart TD
@@ -95,9 +95,10 @@ List of officially supported operating systems for this role:
 | Debian | 12 (Bookworm) | ![✓](https://img.shields.io/badge/✓-brightgreen.svg) |
 | EL (RHEL, Rocky, Alma) | 10 | ![✓](https://img.shields.io/badge/✓-brightgreen.svg) |
 | EL (RHEL, Rocky, Alma) | 9 | ![✓](https://img.shields.io/badge/✓-brightgreen.svg) |
+| Amazon Linux | 2023 | ![✓](https://img.shields.io/badge/✓-brightgreen.svg) |
 
 > [!IMPORTANT]
-> The role stops on releases older than the supported ones, for example Ubuntu 22.04, Debian 11 or EL 8. Upgrade the host first, or stay on version 3.x of the role.
+> The role stops on releases older than the supported ones, for example Ubuntu 22.04, Debian 11, EL 8 or Amazon Linux 2. Upgrade the host first, or stay on version 3.x of the role.
 
 ### Setup module
 
@@ -174,7 +175,7 @@ The role changes the ruleset in these steps:
 1. Saves the current files and the loaded tables of the role.
 2. Deploys the new files and validates each of them, then the complete ruleset.
 3. Starts a timer on the host and loads the ruleset.
-4. Closes its connection and opens a new one. If this works, the timer is stopped and the change is kept.
+4. Closes its connection and opens a new one. If this works, the timer is stopped and the change is kept. Each host is confirmed on its own.
 5. If no new connection is possible within `nftables_rollback_timeout` seconds, the host restores the previous files and tables on its own, and the role fails with an explanation.
 
 A failure in any earlier step restores the previous files as well. The role also loads the ruleset again when the kernel does not hold it, or when an interrupted run left files that were never loaded.
@@ -568,7 +569,7 @@ nftables_nat_postrouting_rules:
 | `nftables_management_access_ports` | TCP ports of the management access rule | `[22]` |
 | `nftables_management_access_sources` | Addresses or CIDRs allowed to use the rule; an empty list allows every address | `[]` |
 | `nftables_rollback_enabled` | Restore the previous ruleset when Ansible cannot open a new connection after a change | `true` |
-| `nftables_rollback_timeout` | Seconds to open a new connection before the change is rolled back (at least `10`) | `120` |
+| `nftables_rollback_timeout` | Seconds to open a new connection before the change is rolled back (at least `30`) | `120` |
 
 ```yaml
 nftables_management_access_enabled: true
@@ -579,6 +580,10 @@ nftables_management_access_sources:
 
 > [!NOTE]
 > The management access rule is off by default, because it would open the port on hosts that already limit SSH in their own rules. Increase `nftables_rollback_timeout` when opening a connection to the host takes long, for example over a proxy.
+>
+> Every host is confirmed on its own, so a host that blocks the connection does not roll back the others. All hosts of a play load the ruleset together, though, and have to be confirmed within the timeout. For inventories much larger than `forks` use `serial` or a longer timeout.
+>
+> The timer does not survive a reboot. A host that is rebooted before the change is confirmed starts with the new ruleset.
 
 ## 📌 Role Properties
 
@@ -888,7 +893,7 @@ Runs on every pull request. A new push to the same pull request cancels the run 
    - **Lint** — `yamllint` and `ansible-lint` with `profile: shared` (`ansible-lint.yml`)
    - **Galaxy Metadata Validation** — verifies `meta/main.yml` schema and requirements (`ansible-meta-validate.yml`)
    - **Security Scanning** — TruffleHog secret detection and Trivy IaC scanning (`ansible-security.yml`)
-   - **Molecule Integration Tests** — run after lint, metadata and security pass: a playbook syntax check, then the `default`, `cluster-and-security` and `lifecycle` scenarios on Ubuntu 26.04, Ubuntu 24.04, Debian 13, Debian 12, Rocky Linux 10 and Rocky Linux 9 (18 jobs, `ansible-molecule.yml`)
+   - **Molecule Integration Tests** — run after lint, metadata and security pass: a playbook syntax check, then the `default`, `cluster-and-security` and `lifecycle` scenarios on Ubuntu 26.04, Ubuntu 24.04, Debian 13, Debian 12, Rocky Linux 10, Rocky Linux 9 and Amazon Linux 2023 (21 jobs, `ansible-molecule.yml`)
    - **SBOM** — a CycloneDX SBOM generated by Trivy and uploaded as a workflow artifact (`ansible-sbom.yml`)
 5. **Merge Check Gate** — single status check required by the repository ruleset; fails when any of the jobs above fails or is cancelled
 

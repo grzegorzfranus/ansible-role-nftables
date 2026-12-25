@@ -28,6 +28,9 @@ galaxy_info:
       versions:
         - "9"
         - "10"
+    - name: Amazon Linux
+      versions:
+        - "2023"
 
   galaxy_tags:
     - nftables
