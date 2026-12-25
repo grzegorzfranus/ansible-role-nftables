@@ -68,6 +68,7 @@ __nftables_rsyslog_config_path: "/etc/rsyslog.d/55-nftables.conf"
 __nftables_minimum_versions:
   Debian: "12"
   Ubuntu: "24.04"
+  Amazon: "2023"
   RedHat: "9"
 
 # -----------------------------------------------------------------------------
@@ -85,6 +86,9 @@ __nftables_rollback_script_path: "/usr/local/sbin/nftables-ansible-rollback"
 
 # Name of the transient systemd timer and service that roll an unconfirmed change back
 __nftables_rollback_unit_name: "nftables-ansible-rollback"
+
+# Name of the transient systemd timer and service that load a new ruleset
+__nftables_load_unit_name: "nftables-ansible-load"
 
 # -----------------------------------------------------------------------------
 # 7. Rule Rendering

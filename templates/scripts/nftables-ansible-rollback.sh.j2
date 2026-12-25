@@ -9,13 +9,19 @@
 #   snapshot       save the current files and the tables owned by the role
 #   arm SECONDS    mark a change as unconfirmed; roll it back after SECONDS
 #                  unless it is confirmed (0 starts no timer)
-#   confirm        accept the change; fails when it was already rolled back
+#   apply SECONDS  arm the rollback and load the ruleset in the background, so
+#                  that the caller gets its answer before the ruleset can cut it off
+#   load           load the ruleset (called by the background unit)
+#   loaded         wait until the ruleset is loaded
+#   confirm        accept the change; fails when it was not loaded or was
+#                  already rolled back
 #   abort          undo the change after a failed run
 #   rollback       undo an unconfirmed change (called by the timer)
 #   cleanup        remove NAT rules the current ruleset no longer owns
 #
 # The rename of the 'armed' marker decides between 'confirm' and 'rollback', so
-# only one of them can win.
+# only one of them can win. Commands of nft read and write through pipes and never open
+# files of this script, because SELinux can confine nft to its own file types.
 # =============================================================================
 
 set -u
@@ -27,6 +33,8 @@ RULES_DIR="{{ __nftables_rules_directory_path }}"
 CONFIG="{{ __nftables_config_path }}"
 DROPIN="{{ __nftables_systemd_dropin_path }}"
 UNIT="{{ __nftables_rollback_unit_name }}"
+LOAD_UNIT="{{ __nftables_load_unit_name }}"
+SERVICE="{{ __nftables_service_name }}"
 SELF="{{ __nftables_rollback_script_path }}"
 
 say() {
@@ -44,21 +52,17 @@ is_legacy() {
 
 save_table() {
     table_exists "$1" "$2" || return 0
-    nft -s list table "$1" "$2" > "$3"
+    _table="$(nft -s list table "$1" "$2")" || return 1
+    printf '%s\n' "${_table}" > "$3"
 }
 
+# Replaces the table with the saved one in a single transaction
 restore_table() {
-    _tx="${STATE_DIR}/restore.nft"
     {
         echo "table $1 $2"
         echo "delete table $1 $2"
         if [ -s "$3" ]; then cat "$3"; fi
-    } > "${_tx}"
-    if ! nft -f "${_tx}"; then
-        say "Cannot restore table $1 $2, removing it so that the host stays reachable"
-        nft delete table "$1" "$2" 2>/dev/null || true
-    fi
-    rm -f "${_tx}"
+    } | nft -f -
 }
 
 restore_file() {
@@ -75,11 +79,18 @@ restore_files() {
     systemctl daemon-reload
 }
 
+# Needs the restored files, "$1" tells if the replaced ruleset was a legacy one
 restore_kernel() {
     # A legacy ruleset flushes every table, so 'ip nat' has to be restored as well
-    if is_legacy "${RULES_DIR}"; then restore_table ip nat "${SNAPSHOT}/ip_nat.nft"; fi
-    restore_table inet nftables_nat "${SNAPSHOT}/inet_nat.nft"
-    restore_table inet filter "${SNAPSHOT}/inet_filter.nft"
+    if [ "$1" = legacy ]; then
+        restore_table ip nat "${SNAPSHOT}/ip_nat.nft" || say "Cannot restore table ip nat"
+    fi
+    restore_table inet nftables_nat "${SNAPSHOT}/inet_nat.nft" || say "Cannot restore table inet nftables_nat"
+    if restore_table inet filter "${SNAPSHOT}/inet_filter.nft"; then return 0; fi
+    say "Cannot restore the saved table inet filter, loading the previous files"
+    if [ -e "${RULES_DIR}/00-base.rules" ] && systemctl reload "${SERVICE}"; then return 0; fi
+    say "Cannot load the previous files, removing table inet filter so that the host stays reachable"
+    nft delete table inet filter 2>/dev/null || true
 }
 
 stop_timer() {
@@ -88,8 +99,10 @@ stop_timer() {
 
 rollback() {
     mv "${STATE_DIR}/armed" "${STATE_DIR}/rolled-back" 2>/dev/null || return 0
-    restore_kernel
+    _mode=scoped
+    if is_legacy "${RULES_DIR}"; then _mode=legacy; fi
     restore_files
+    restore_kernel "${_mode}"
     rm -f "${STATE_DIR}/applied"
     say "The unconfirmed ruleset was rolled back to the previous one"
 }
@@ -113,7 +126,7 @@ snapshot() {
 }
 
 arm() {
-    rm -f "${STATE_DIR}/rolled-back"
+    rm -f "${STATE_DIR}/rolled-back" "${STATE_DIR}/load.ok" "${STATE_DIR}/load.failed"
     : > "${STATE_DIR}/armed" || return 1
     [ "$1" -gt 0 ] || return 0
     systemctl reset-failed "${UNIT}.service" "${UNIT}.timer" 2>/dev/null || true
@@ -121,7 +134,46 @@ arm() {
         --timer-property=AccuracySec=1s "${SELF}" rollback
 }
 
+apply() {
+    arm "$1" || return 1
+    systemctl reset-failed "${LOAD_UNIT}.service" "${LOAD_UNIT}.timer" 2>/dev/null || true
+    systemd-run --quiet --collect --unit="${LOAD_UNIT}" --on-active=1s \
+        --timer-property=AccuracySec=100ms "${SELF}" load
+}
+
+load() {
+    # Rolled back or aborted before the load started
+    [ -e "${STATE_DIR}/armed" ] || return 0
+    if systemctl is-active --quiet "${SERVICE}"; then _action=reload; else _action=start; fi
+    if _error="$(systemctl "${_action}" "${SERVICE}" 2>&1)" && nft list chain inet filter existing >/dev/null 2>&1; then
+        : > "${STATE_DIR}/load.ok"
+    else
+        {
+            echo "The service ${SERVICE} did not load the ruleset. ${_error}"
+            journalctl -u "${SERVICE}" -n 10 --no-pager -o cat 2>/dev/null
+        } > "${STATE_DIR}/load.tmp"
+        mv "${STATE_DIR}/load.tmp" "${STATE_DIR}/load.failed"
+    fi
+}
+
+loaded() {
+    _left=20
+    while [ "${_left}" -gt 0 ]; do
+        if [ -e "${STATE_DIR}/load.ok" ]; then return 0; fi
+        if [ -e "${STATE_DIR}/load.failed" ]; then
+            cat "${STATE_DIR}/load.failed" >&2
+            return 1
+        fi
+        if [ -e "${STATE_DIR}/rolled-back" ]; then break; fi
+        sleep 0.5
+        _left=$((_left - 1))
+    done
+    [ -e "${STATE_DIR}/rolled-back" ] || echo "The ruleset is still not loaded" >&2
+    [ -e "${STATE_DIR}/rolled-back" ]
+}
+
 confirm() {
+    loaded || return 1
     stop_timer
     if ! mv "${STATE_DIR}/armed" "${STATE_DIR}/confirmed" 2>/dev/null; then
         echo "The new ruleset was not confirmed in time and was rolled back" >&2
@@ -165,7 +217,7 @@ cleanup() {
 }
 
 case "${1:-}" in
-    snapshot|confirm|abort|rollback|cleanup) "$1" ;;
-    arm) arm "${2:-0}" ;;
-    *) echo "Usage: $0 snapshot|arm SECONDS|confirm|abort|rollback|cleanup" >&2; exit 2 ;;
+    snapshot|load|loaded|confirm|abort|rollback|cleanup) "$1" ;;
+    arm|apply) "$1" "${2:-0}" ;;
+    *) echo "Usage: $0 snapshot|arm SECONDS|apply SECONDS|load|loaded|confirm|abort|rollback|cleanup" >&2; exit 2 ;;
 esac

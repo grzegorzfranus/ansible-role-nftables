@@ -131,6 +131,62 @@
         that:
           - _files_before.stdout == _files_after.stdout
 
+    # A valid ruleset the service cannot load has to be undone as well
+    - name: Verify | Create a drop-in directory for the broken service
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Verify | Break the reload of the service
+      ansible.builtin.copy:
+        content: |
+          [Service]
+          ExecReload=
+          ExecReload=/bin/false
+        dest: /etc/systemd/system/nftables.service.d/99-broken.conf
+        mode: "0644"
+
+    - name: Verify | Load the broken service definition
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Verify | Deploy a valid rule the service cannot load
+      ansible.builtin.include_tasks: expect_failure.yml
+      vars:
+        nftables_user_defined_input_rules:
+          - protocol: "tcp"
+            port: "8443"
+        expected_message: "did not load the ruleset"
+
+    - name: Verify | Get checksums after the failed load
+      ansible.builtin.shell:
+        cmd: sha256sum /etc/nftables/*.rules
+      register: _files_after_load
+      changed_when: false
+
+    - name: Verify | Get ruleset after the failed load
+      ansible.builtin.command:
+        cmd: nft list chain inet filter user_defined_input
+      register: _chain_after_load
+      changed_when: false
+
+    - name: Verify | Assert the previous ruleset stays after the failed load
+      ansible.builtin.assert:
+        that:
+          - _files_before.stdout == _files_after_load.stdout
+          - "'Diameter over SCTP' in _chain_after_load.stdout"
+          - "'8443' not in _chain_after_load.stdout"
+
+    - name: Verify | Repair the service
+      ansible.builtin.file:
+        path: /etc/systemd/system/nftables.service.d/99-broken.conf
+        state: absent
+
+    - name: Verify | Load the repaired service definition
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
     # -----------------------------------------------------------------------------
     # 4. Ruleset Missing in the Kernel Is Loaded Again
     # -----------------------------------------------------------------------------
