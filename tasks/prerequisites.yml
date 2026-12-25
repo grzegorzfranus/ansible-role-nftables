@@ -19,7 +19,7 @@
   delay: 5
   until: __nftables_rsyslog_package is succeeded
 
-- name: NFTables | prerequisites | Ensure service is enabled
+- name: NFTables | prerequisites | Ensure rsyslog service is enabled and started
   become: true
   ansible.builtin.service:
     name: rsyslog

@@ -6,6 +6,10 @@
 # ruleset that was loaded and confirmed, or when the kernel does not hold it.
 # =============================================================================
 
+# --- Ruleset validation ---
+
+# Justification: Use command module because nftables has no native Ansible module, and the
+# files refer to each other, so the validation of single templates is not enough.
 - name: NFTables | apply | Validate the complete ruleset
   become: true
   ansible.builtin.command:
@@ -15,6 +19,8 @@
       - -f
       - "{{ __nftables_config_path }}"
   changed_when: false
+
+# --- Change detection ---
 
 - name: NFTables | apply | Find deployed rule files
   become: true
@@ -33,6 +39,8 @@
     - "{{ __nftables_systemd_dropin_path }}"
   register: __nftables_deployed_config
 
+# Justification: Use command module because ansible.builtin.slurp fails when the file does
+# not exist yet, which is the normal state of the first run.
 - name: NFTables | apply | Check fingerprint of the last applied ruleset
   become: true
   ansible.builtin.command:
@@ -44,6 +52,8 @@
   changed_when: false
   failed_when: false
 
+# Justification: Use command module because only nft can read the ruleset from the kernel,
+# and it has no native Ansible module.
 - name: NFTables | apply | Check if the kernel holds the inet filter table
   become: true
   ansible.builtin.command:
@@ -67,6 +77,8 @@
            (__nftables_deployed_rules.files | sort(attribute='path') | map(attribute='checksum') | list) +
            (__nftables_deployed_config.results | map(attribute='stat') | map(attribute='checksum', default='absent') | list)
          ) | join(' ') | hash('sha256') }}
+
+# --- Ruleset loading and service state ---
 
 - name: NFTables | apply | Load the ruleset
   ansible.builtin.include_tasks:

@@ -1,9 +1,5 @@
 ---
-# =============================================================================
-# Ansible Role: NFTables - Molecule Helper: Expect a Failed Role Run
-# =============================================================================
-# Runs the role and succeeds only when it fails with 'expected_message'.
-# =============================================================================
+# NFTables Molecule — Runs the role and succeeds only when it fails with 'expected_message'.
 
 - name: Verify | Expect the role to fail
   block:

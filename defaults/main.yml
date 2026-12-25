@@ -2,8 +2,8 @@
 # =============================================================================
 # Ansible Role: NFTables - Default Variables
 # =============================================================================
-# Purpose: Define baseline configuration for the NFTables firewall role.
-# All default values documented here can be overridden in inventory or playbooks.
+# This file defines default configuration values for the NFTables role.
+# These values can be overridden by setting them in your playbook or inventory.
 #
 # Supported OS distributions:
 # - Ubuntu 26.04 (Resolute), 24.04 (Noble)
@@ -148,8 +148,10 @@ nftables_logrotate_options:
 # -----------------------------------------------------------------------------
 # 3. Base Filter Chain Policies
 # -----------------------------------------------------------------------------
+# Default policies and drop logging of the input, forward and output chains.
 # nftables itself knows only accept and drop. With 'reject' the role sets the drop policy and
-# ends the chain with a reject rule
+# ends the chain with a reject rule.
+
 # Default policy for the base filter input chain (traffic destined for this host)
 # Valid values: accept, drop, reject
 nftables_input_default_policy: "drop"
@@ -204,6 +206,8 @@ nftables_log_output_dropped_burst: 10
 # -----------------------------------------------------------------------------
 # 4. ICMP/Ping Settings
 # -----------------------------------------------------------------------------
+# Rate limits for ICMP and ICMPv6 traffic
+
 # ICMP/Ping input configuration
 # Valid values: dictionary with keys: enabled (bool), rate_limit (str), burst (int), log (bool), comment (str)
 nftables_ping_input:
@@ -225,6 +229,8 @@ nftables_ping_output:
 # -----------------------------------------------------------------------------
 # 5. Basic Access Control Settings
 # -----------------------------------------------------------------------------
+# Source ranges blocked when nftables_configure_security_rules is true
+
 # Reserved address spaces to block (anti-spoofing protection)
 # Valid values: list of valid IPv4 CIDR strings
 nftables_blocked_reserved_ranges:
@@ -244,6 +250,8 @@ nftables_blocked_reserved_ranges:
 # -----------------------------------------------------------------------------
 # 6. Cluster Communication Settings
 # -----------------------------------------------------------------------------
+# Traffic between trusted cluster nodes in both directions
+
 # Enable/disable cluster communication rules
 # Valid values: true, false
 nftables_cluster_enabled: false
@@ -276,6 +284,8 @@ nftables_cluster_rules: []
 # -----------------------------------------------------------------------------
 # 7. User-Defined Rules Settings
 # -----------------------------------------------------------------------------
+# Custom filter rules for the input, forward and output chains
+
 # Enable/disable user-defined rules on the input chain (traffic destined for this host)
 # Valid values: true, false
 nftables_user_defined_input_enabled: false
@@ -404,6 +414,8 @@ nftables_user_defined_output_rules: []
 # -----------------------------------------------------------------------------
 # 8. NAT Rules Settings
 # -----------------------------------------------------------------------------
+# Port forwarding, redirection, source NAT and masquerading (IPv4 only)
+
 # Enable/disable NAT rules on the prerouting chain (destination NAT for inbound traffic)
 # Valid values: true, false
 nftables_nat_prerouting_enabled: false
@@ -491,6 +503,8 @@ nftables_nat_postrouting_rules: []
 # -----------------------------------------------------------------------------
 # 9. Management Access & Rollback
 # -----------------------------------------------------------------------------
+# Protection against a ruleset that locks the administrator out
+
 # Accept management connections (SSH) before cluster and user-defined rules are evaluated
 # Off by default, because it would open the port on hosts that limit SSH in their own rules
 # Valid values: true, false

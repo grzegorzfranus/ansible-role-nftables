@@ -10,6 +10,8 @@
 # otherwise the healthy hosts run out of time and roll back as well.
 # =============================================================================
 
+# Justification: Use command module because loading has to run in the background of the host
+# together with the rollback timer, which ansible.builtin.service cannot do.
 - name: NFTables | load | Load the ruleset with an armed rollback
   become: true
   ansible.builtin.command:
@@ -19,7 +21,9 @@
       - "{{ nftables_rollback_enabled | bool | ternary(nftables_rollback_timeout, 0) }}"
   changed_when: true
 
-# The result is checked by the confirmation. A blocked host can hang here on its first
+# Justification: Use command module to wait on the host for the background load, which has
+# no native Ansible module.
+# Note: The result is checked by the confirmation. A blocked host can hang here on its first
 # ruleset, because the kernel did not track the open connection before.
 - name: NFTables | load | Wait until the ruleset is loaded
   become: true
@@ -33,7 +37,7 @@
   ignore_unreachable: true
   changed_when: false
 
-# The open connection would survive a ruleset that blocks new ones
+# Note: The open connection would survive a ruleset that blocks new ones
 - name: NFTables | load | Close the current connection
   ansible.builtin.include_tasks:
     file: reset_connection.yml
@@ -42,6 +46,8 @@
         - always
   when: nftables_rollback_enabled | bool
 
+# Justification: Use command module to stop the rollback timer through the script, because
+# only one of confirmation and rollback may win.
 - name: NFTables | load | Confirm the new ruleset over a new connection
   become: true
   ansible.builtin.command:
@@ -54,14 +60,15 @@
   ignore_unreachable: true
   changed_when: false
 
-# Every healthy host is confirmed at this point, so waiting for the others is safe.
+# Note: Every healthy host is confirmed at this point, so waiting for the others is safe.
 # Waits longer than the rollback, so that a blocked host becomes reachable again and the
 # next task reports what happened.
-- name: NFTables | load | Wait for a host without a confirmation
+- name: NFTables | load | Wait for an unconfirmed host to become reachable
   ansible.builtin.wait_for_connection:
     timeout: "{{ nftables_rollback_timeout + 60 }}"
   when: __nftables_confirmation.rc | default(1) != 0
 
+# Justification: Same command as above, repeated for hosts that were not reachable before.
 - name: NFTables | load | Confirm the new ruleset after the wait
   become: true
   ansible.builtin.command:
@@ -71,6 +78,8 @@
   changed_when: false
   when: __nftables_confirmation.rc | default(1) != 0
 
+# Justification: Use command module because nft has no native Ansible module, and the script
+# removes only chains that belong to this role.
 - name: NFTables | load | Remove NAT rules left by the previous configuration
   become: true
   ansible.builtin.command:

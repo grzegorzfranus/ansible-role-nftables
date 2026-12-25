@@ -1,9 +1,5 @@
 ---
-# =============================================================================
-# Ansible Role: NFTables - Molecule Lifecycle Scenario Variables
-# =============================================================================
-# Base configuration shared by converge.yml and verify.yml of this scenario.
-# =============================================================================
+# NFTables Molecule — Shared variables of the lifecycle scenario (converge and verify).
 
 nftables_ipv6_enabled: true
 nftables_dhcpv6_client_enabled: true

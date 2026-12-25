@@ -1,12 +1,7 @@
 ---
-# =============================================================================
-# Ansible Role: NFTables - Molecule Verification Playbook (Cluster & Security)
-# =============================================================================
-# This playbook verifies that the NFTables role correctly installed and configured
-# cluster communication (IPv4 & IPv6), NAT output, and security protection rules.
-# =============================================================================
+# NFTables Molecule — Verify cluster-and-security scenario results.
 
-- name: molecule | Verify Role (Cluster & Security)
+- name: Molecule | Verify (Cluster & Security)
   hosts: all
   gather_facts: true
 
@@ -30,9 +25,7 @@
           paths:
             - "../../vars"
 
-    # -----------------------------------------------------------------------------
-    # 1. Package & Binary Verification
-    # -----------------------------------------------------------------------------
+    # --- Package & Binary Verification ---
     - name: Verify | Check if nftables package is installed
       ansible.builtin.package:
         name: "{{ __nftables_package_name | default('nftables') }}"
@@ -48,9 +41,7 @@
       changed_when: false
       failed_when: _nft_binary_.rc != 0
 
-    # -----------------------------------------------------------------------------
-    # 2. Service Verification
-    # -----------------------------------------------------------------------------
+    # --- Service Verification ---
     - name: Verify | Check if nftables service is running
       ansible.builtin.command:
         cmd: systemctl is-active {{ __nftables_service_name | default('nftables') }}
@@ -65,9 +56,7 @@
       changed_when: false
       failed_when: _service_enabled_.rc != 0
 
-    # -----------------------------------------------------------------------------
-    # 3. Ruleset Retrieval
-    # -----------------------------------------------------------------------------
+    # --- Ruleset Retrieval ---
     - name: Verify | Get inet filter table ruleset
       ansible.builtin.command:
         cmd: nft list table inet filter
@@ -78,9 +67,7 @@
       ansible.builtin.debug:
         var: _filter_table_.stdout_lines
 
-    # -----------------------------------------------------------------------------
-    # 4. ICMPv6 and Rule Ordering Verification
-    # -----------------------------------------------------------------------------
+    # --- ICMPv6 and Rule Ordering Verification ---
     - name: Verify | Validate ICMPv6 control messages and rule ordering
       ansible.builtin.assert:
         that:
@@ -95,9 +82,7 @@
         fail_msg: "Mandatory ICMPv6 rules are missing or cluster_input is not placed between security_protection and reserved_ranges."
         success_msg: "Mandatory ICMPv6 rules and security chain ordering verified successfully."
 
-    # -----------------------------------------------------------------------------
-    # 5. Security Protection Chain Verification
-    # -----------------------------------------------------------------------------
+    # --- Security Protection Chain Verification ---
     - name: Verify | Validate security_protection chain contents
       ansible.builtin.assert:
         that:
@@ -113,9 +98,7 @@
           - "'return' in _filter_table_.stdout"
         fail_msg: "Security protection rules are missing or rendered incorrectly in inet filter table."
 
-    # -----------------------------------------------------------------------------
-    # 6. Cluster Chains Verification (IPv4 and IPv6)
-    # -----------------------------------------------------------------------------
+    # --- Cluster Chains Verification (IPv4 and IPv6) ---
     - name: Verify | Validate cluster_input and cluster_output chain contents
       ansible.builtin.assert:
         that:
@@ -132,9 +115,7 @@
           - "'log prefix \"[nftables] : accept : output : cluster : tcp/5432 : \"' in _filter_table_.stdout"
         fail_msg: "Cluster communication rules (IPv4/IPv6) are missing or rendered incorrectly in inet filter table."
 
-    # -----------------------------------------------------------------------------
-    # 7. User Defined Chains Verification
-    # -----------------------------------------------------------------------------
+    # --- User Defined Chains Verification ---
     - name: Verify | Validate user_defined chains contents
       ansible.builtin.assert:
         that:
@@ -157,9 +138,7 @@
           - "'tcp dport { 80, 443 }' in _filter_table_.stdout"
         fail_msg: "User-defined rules are missing or rendered incorrectly in inet filter table."
 
-    # -----------------------------------------------------------------------------
-    # 8. NAT Output Chain Verification
-    # -----------------------------------------------------------------------------
+    # --- NAT Output Chain Verification ---
     - name: Verify | Get NAT table ruleset
       ansible.builtin.command:
         cmd: nft list table ip nat
@@ -179,9 +158,7 @@
           - "'Redirect outbound HTTP traffic to local proxy' in _nat_table_.stdout"
         fail_msg: "NAT output rules are missing or rendered incorrectly in ip nat table."
 
-    # -----------------------------------------------------------------------------
-    # 9. Logging Configuration Verification
-    # -----------------------------------------------------------------------------
+    # --- Logging Configuration Verification ---
     - name: Verify | Slurp rendered logrotate configuration
       become: true
       ansible.builtin.slurp:
@@ -196,9 +173,7 @@
         fail_msg: "Rendered logrotate configuration does not contain the expected dateformat directive"
         success_msg: "Rendered logrotate configuration contains the expected dateformat directive"
 
-    # -----------------------------------------------------------------------------
-    # 10. Summary
-    # -----------------------------------------------------------------------------
+    # --- Summary ---
     - name: Verify | Summarize test results
       ansible.builtin.debug:
         msg: |
