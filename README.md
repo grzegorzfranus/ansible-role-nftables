@@ -153,6 +153,7 @@ nftables_docker_aware: false
 nftables_docker_aware_bridge_interfaces:
   - "docker0"
 nftables_reboot_required: false
+nftables_reboot_enabled: true
 nftables_management_access_enabled: false
 nftables_rollback_enabled: true
 
@@ -256,7 +257,8 @@ nftables_user_defined_forward_rules:
 | `nftables_ipv6_enabled` | Enable or disable IPv6 support. When false, emits a blanket `meta nfproto ipv6 drop` in all three base chains and omits the ICMPv6/MLD rules; when true, IPv6 addresses are additionally accepted in rule lists | `false` |
 | `nftables_dhcpv6_client_enabled` | Allow DHCPv6 client traffic. Requires `nftables_ipv6_enabled` | `false` |
 | `nftables_docker_aware_bridge_interfaces` | List of container interfaces (examples `docker0`, `cni0`, `flannel.1`) allowed for container egress forwarding in Docker-aware mode | `["docker0"]` |
-| `nftables_reboot_required` | Reboot at the end of the role. Happens on every run while it is `true` | `false` |
+| `nftables_reboot_required` | Whether the system needs a reboot at the end of the role. Applies to every run while it is `true` | `false` |
+| `nftables_reboot_enabled` | Reboot automatically when `nftables_reboot_required` is `true`. When `false`, the role ends with a message that a reboot is recommended | `true` |
 | `nftables_reboot_message` | Message displayed before system reboot | `"Reboot initialized by Ansible"` |
 | `nftables_reboot_wait` | Enable/disable waiting for system after reboot | `true` |
 | `nftables_reboot_wait_timeout` | Maximum timeout (seconds) to wait for reboot | `300` |
@@ -870,7 +872,7 @@ Use `--tags` to execute specific portions of the role:
 | `always` | Tasks that always run (variable loading and assertions) |
 | `nftables_setup` | Meta tag covering prerequisites, installation, configuration, and rules |
 | `nftables_requirements` | Rsyslog installation and conflicting service cleanup |
-| `nftables_reboot` | System reboot tasks (when required) |
+| `nftables_reboot` | System reboot tasks (when required), or the message that a reboot is recommended |
 | `nftables_uninstall` | Removal tasks (only when `nftables_state` is `absent`) |
 | `nftables_install` | Package installation tasks |
 | `nftables_configure` | Service configuration, directory structure, ACLs, and logrotate |

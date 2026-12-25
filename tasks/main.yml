@@ -92,6 +92,19 @@
         - always
   when:
     - nftables_reboot_required | bool
+    - nftables_reboot_enabled | bool
     - ansible_facts['virtualization_type'] | default('') not in ['docker', 'podman', 'container', 'containerd']
+  tags:
+    - nftables_reboot
+
+- name: NFTables | reboot | Report that the automatic reboot is disabled
+  ansible.builtin.debug:
+    msg: >-
+      The automatic reboot of {{ inventory_hostname }} was not started, because it is disabled
+      (nftables_reboot_enabled: false). A manual reboot is recommended.
+  register: __nftables_reboot_notice
+  when:
+    - nftables_reboot_required | bool
+    - not (nftables_reboot_enabled | bool)
   tags:
     - nftables_reboot
