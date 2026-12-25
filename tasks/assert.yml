@@ -147,6 +147,8 @@
     that:
       - nftables_reboot_required is defined
       - nftables_reboot_required is boolean
+      - nftables_reboot_enabled is defined
+      - nftables_reboot_enabled is boolean
       - nftables_reboot_message is defined
       - nftables_reboot_message is string
       - nftables_reboot_message | length > 0

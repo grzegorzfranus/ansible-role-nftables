@@ -271,6 +271,19 @@
           - _files_before.stdout == _files_rolled_back.stdout
           - "'masquerade' in _nat_after.stdout"
 
+    # --- Disabled Automatic Reboot ---
+    - name: Verify | Run the role with a required but disabled reboot
+      ansible.builtin.include_role:
+        name: "{{ role_under_test }}"
+      vars:
+        nftables_reboot_required: true
+        nftables_reboot_enabled: false
+
+    - name: Verify | Assert the role recommends the reboot
+      ansible.builtin.assert:
+        that:
+          - "'A manual reboot is recommended' in __nftables_reboot_notice.msg"
+
     # --- Switch to Docker-Aware Mode ---
     - name: Verify | Create a foreign chain in the ip nat table
       ansible.builtin.command:

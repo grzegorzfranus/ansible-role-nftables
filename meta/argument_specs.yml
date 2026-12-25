@@ -72,6 +72,11 @@ argument_specs:
         type: bool
         default: false
 
+      nftables_reboot_enabled:
+        description: "Reboot automatically when nftables_reboot_required is true. When false, only a message recommends the reboot."
+        type: bool
+        default: true
+
       nftables_reboot_message:
         description: "Message displayed to users before system reboot."
         type: str

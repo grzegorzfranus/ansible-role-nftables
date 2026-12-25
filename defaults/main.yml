@@ -78,9 +78,14 @@ nftables_dhcpv6_client_enabled: false
 nftables_docker_aware_bridge_interfaces:
   - "docker0"
 
-# Reboot the system at the end of the role. The reboot happens on every run while this is true
+# Whether the system needs a reboot at the end of the role. Applies to every run while this is true
 # Valid values: true, false
 nftables_reboot_required: false
+
+# Enable or disable the automatic reboot. When false, the role does not reboot a system that needs
+# it and shows a message at the end that a reboot is recommended
+# Valid values: true, false
+nftables_reboot_enabled: true
 
 # Message displayed to users before system reboot
 # Valid values: string
