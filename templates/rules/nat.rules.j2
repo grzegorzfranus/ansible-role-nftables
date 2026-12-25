@@ -8,9 +8,11 @@
 # It configures dedicated chains for NAT operations in prerouting, output, and postrouting.
 # =============================================================================
 
-{# Renders a quoted interface name, or an anonymous set for a list of names #}
+{# Renders a quoted interface name, or an anonymous set for a list of names. Quotes inside the
+   value are dropped: up to version 3.x a name like "br-*" had to bring its own #}
 {% macro interfaces(value) %}
-{{ '"' ~ value ~ '"' if value is string else '{ "' ~ value | join('", "') ~ '" }' }}
+{% set names = ([value] if value is string else value) | map('replace', '"', '') | list %}
+{{ '"' ~ names[0] ~ '"' if value is string else '{ "' ~ names | join('", "') ~ '" }' }}
 {%- endmacro %}
 {% if (nftables_nat_prerouting_enabled | default(false) | bool) or (nftables_nat_postrouting_enabled | default(false) | bool) or (nftables_nat_output_enabled | default(false) | bool) %}
 # -----------------------------------------------------------------------------
