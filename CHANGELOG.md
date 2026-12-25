@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.1](https://github.com/grzegorzfranus/ansible-role-nftables/compare/v4.0.0...v4.0.1) (2026-12-25)
+
+
+### Dependencies
+
+* **deps:** bump raven-actions/actionlint from 2.2.0 to 2.3.0 in the minor-and-patch group ([#114](https://github.com/grzegorzfranus/ansible-role-nftables/issues/114)) ([b42df75](https://github.com/grzegorzfranus/ansible-role-nftables/commit/b42df75cce05f8a4c9d78b85f14813dca4788f61))
+
 ## [4.0.0](https://github.com/grzegorzfranus/ansible-role-nftables/compare/v3.3.3...v4.0.0) (2026-12-25)
 
 
