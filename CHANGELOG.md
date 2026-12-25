@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.1](https://github.com/grzegorzfranus/ansible-role-nftables/compare/v4.1.0...v4.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **rules:** accept interface names with their own quotes ([#128](https://github.com/grzegorzfranus/ansible-role-nftables/issues/128)) ([7c7e6fb](https://github.com/grzegorzfranus/ansible-role-nftables/commit/7c7e6fb931c524ec59c2c5062c222e2b9128311e))
+
 ## [4.1.0](https://github.com/grzegorzfranus/ansible-role-nftables/compare/v4.0.2...v4.1.0) (2026-12-25)
 
 
