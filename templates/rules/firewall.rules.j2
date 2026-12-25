@@ -5,7 +5,9 @@
 # NFTables Firewall Security Rules
 # =============================================================================
 # This file contains security rules to protect against common network attacks.
-# It configures a dedicated chain that can be attached to the input chain.
+# The security_protection chain runs before every accept rule for new connections.
+# The reserved_ranges chain runs after them, so that trusted cluster and user-defined
+# traffic from private networks is not blocked.
 #
 # Note: Security protection rules in this file apply strictly to IPv4 traffic
 # (ip frag-off, ip length, ip saddr bogon filtering) and transport layer
@@ -41,6 +43,13 @@ table inet filter {
         # Block bogus MSS values
         tcp flags syn tcp option maxseg size 1-500 counter drop comment "Block bogus MSS values"
 
+        # Return to continue processing
+        return
+    }
+    # -----------------------------------------------------------------------------
+    # Reserved Address Ranges Chain (IPv4 Anti-Spoofing)
+    # -----------------------------------------------------------------------------
+    chain reserved_ranges {
         # Block packets from reserved address spaces
         {% if nftables_blocked_reserved_ranges | default([]) | length > 0 %}
         ip saddr { {{ nftables_blocked_reserved_ranges | join(', ') }} } iifname != lo counter drop comment "Block spoofed private IP ranges"

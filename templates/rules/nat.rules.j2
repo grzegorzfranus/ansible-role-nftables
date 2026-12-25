@@ -8,6 +8,10 @@
 # It configures dedicated chains for NAT operations in prerouting, output, and postrouting.
 # =============================================================================
 
+{# Renders a quoted interface name, or an anonymous set for a list of names #}
+{% macro interfaces(value) %}
+{{ '"' ~ value ~ '"' if value is string else '{ "' ~ value | join('", "') ~ '" }' }}
+{%- endmacro %}
 {% if (nftables_nat_prerouting_enabled | default(false) | bool) or (nftables_nat_postrouting_enabled | default(false) | bool) or (nftables_nat_output_enabled | default(false) | bool) %}
 # -----------------------------------------------------------------------------
 # Define NAT Table and Chains
@@ -27,8 +31,8 @@ table ip nat {
 
         {% for rule in nftables_nat_prerouting_rules | default([]) %}
         {%- set parts = [] -%}
-        {%- if rule.in_interface is defined %} {%- set _ = parts.append('iifname ' ~ rule.in_interface) %} {%- endif %}
-        {%- if rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ rule.out_interface) %} {%- endif %}
+        {%- if rule.in_interface is defined %} {%- set _ = parts.append('iifname ' ~ interfaces(rule.in_interface)) %} {%- endif %}
+        {%- if rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ interfaces(rule.out_interface)) %} {%- endif %}
         {%- if rule.source is defined -%}
             {%- if rule.source is string -%}
                 {%- set _ = parts.append('ip saddr ' ~ rule.source) -%}
@@ -72,7 +76,7 @@ table ip nat {
 
         {% for rule in nftables_nat_output_rules | default([]) %}
         {%- set parts = [] -%}
-        {%- if rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ rule.out_interface) %} {%- endif %}
+        {%- if rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ interfaces(rule.out_interface)) %} {%- endif %}
         {%- if rule.source is defined -%}
             {%- if rule.source is string -%}
                 {%- set _ = parts.append('ip saddr ' ~ rule.source) -%}
@@ -116,8 +120,8 @@ table ip nat {
 
         {% for rule in nftables_nat_postrouting_rules | default([]) %}
         {%- set parts = [] -%}
-        {%- if rule.in_interface is defined %} {%- set _ = parts.append('iifname ' ~ rule.in_interface) %} {%- endif %}
-        {%- if rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ rule.out_interface) %} {%- endif %}
+        {%- if rule.in_interface is defined %} {%- set _ = parts.append('iifname ' ~ interfaces(rule.in_interface)) %} {%- endif %}
+        {%- if rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ interfaces(rule.out_interface)) %} {%- endif %}
         {%- if rule.source is defined -%}
             {%- if rule.source is string -%}
                 {%- set _ = parts.append('ip saddr ' ~ rule.source) -%}

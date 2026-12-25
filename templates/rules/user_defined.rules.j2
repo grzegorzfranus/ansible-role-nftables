@@ -9,7 +9,30 @@
 # from the main input, forward and output chains in the base.rules.j2 file.
 # =============================================================================
 
-{% macro render_user_rule(rule, chain_name) %}
+{# Renders a quoted interface name, or an anonymous set for a list of names #}
+{% macro interfaces(value) %}
+{{ '"' ~ value ~ '"' if value is string else '{ "' ~ value | join('", "') ~ '" }' }}
+{%- endmacro %}
+{# Declares the dynamic sets that hold one rate limit bucket per source address #}
+{% macro render_rate_limit_sets(rules, chain_name) %}
+{% for rule in rules %}
+{% if rule.rate_limit_per_source | default(false) %}
+{% set position = loop.index %}
+{% set timeout = __nftables_rate_limit_timeouts[rule.rate_limit.split('/')[1]] %}
+{% for family in ['ipv4', 'ipv6'] if family == 'ipv4' or nftables_ipv6_enabled | default(false) | bool %}
+    set {{ chain_name }}_rule_{{ position }}_{{ family }} {
+        type {{ family }}_addr
+        size 65535
+        flags dynamic,timeout
+        timeout {{ timeout }}
+    }
+
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endmacro %}
+{% macro render_user_rule(rule, chain_name, position) %}
+{% set per_source = rule.rate_limit_per_source | default(false) %}
 {% set has_src = rule.source is defined %}
 {% set has_dst = rule.destination is defined %}
 {% set src_v4 = [] %}
@@ -56,6 +79,10 @@
 {% endif %}
 {% if not has_src and not has_dst %}
     {% set families = ['none'] %}
+    {# A per-source limit needs the address, so it needs one rule per address family #}
+    {% if per_source %}
+        {% set families = ['v4', 'v6'] if nftables_ipv6_enabled | default(false) | bool else ['v4'] %}
+    {% endif %}
 {% elif has_src and not has_dst %}
     {% set families = [] %}
     {% if src_v4 | length > 0 %}{% set _ = families.append('v4') %}{% endif %}
@@ -69,10 +96,15 @@
     {% if src_v4 | length > 0 and dst_v4 | length > 0 %}{% set _ = families.append('v4') %}{% endif %}
     {% if src_v6 | length > 0 and dst_v6 | length > 0 %}{% set _ = families.append('v6') %}{% endif %}
 {% endif %}
+{% if rule.protocol | default('') == 'icmp' %}
+    {% set families = families | reject('equalto', 'v6') | list %}
+{% elif rule.protocol | default('') == 'icmpv6' %}
+    {% set families = families | reject('equalto', 'v4') | list %}
+{% endif %}
 {% for fam in families %}
 {%- set parts = [] -%}
-{%- if chain_name in ['input', 'forward'] and rule.in_interface is defined %} {%- set _ = parts.append('iifname ' ~ rule.in_interface) %} {%- endif %}
-{%- if chain_name in ['forward', 'output'] and rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ rule.out_interface) %} {%- endif %}
+{%- if chain_name in ['input', 'forward'] and rule.in_interface is defined %} {%- set _ = parts.append('iifname ' ~ interfaces(rule.in_interface)) %} {%- endif %}
+{%- if chain_name in ['forward', 'output'] and rule.out_interface is defined %} {%- set _ = parts.append('oifname ' ~ interfaces(rule.out_interface)) %} {%- endif %}
 {%- if fam == 'v4' -%}
     {%- if has_src -%}
         {%- if src_is_list -%}
@@ -105,10 +137,17 @@
     {%- endif -%}
 {%- endif -%}
 {%- if rule.protocol is defined %}
+    {%- if rule.source_port is defined %}
+        {%- set _ = parts.append(rule.protocol ~ ' sport { ' ~ rule.source_port ~ ' }') %}
+    {%- endif %}
     {%- if rule.port is defined %}
         {%- set _ = parts.append(rule.protocol ~ ' dport { ' ~ rule.port ~ ' }') %}
-    {%- else %}
-        {%- set _ = parts.append('meta l4proto ' ~ rule.protocol) %}
+    {%- endif %}
+    {%- if rule.icmp_type is defined %}
+        {%- set _ = parts.append(rule.protocol ~ ' type { ' ~ rule.icmp_type ~ ' }') %}
+    {%- endif %}
+    {%- if rule.port is not defined and rule.source_port is not defined and rule.icmp_type is not defined %}
+        {%- set _ = parts.append('meta l4proto ' ~ __nftables_protocol_numbers[rule.protocol] | default(rule.protocol)) %}
     {%- endif %}
 {%- endif %}
 {%- if rule.state is defined %}
@@ -116,11 +155,17 @@
 {%- else %}
     {%- set _ = parts.append('ct state { new }') %}
 {%- endif %}
+{%- if per_source %}
+    {%- set set_name = chain_name ~ '_rule_' ~ position ~ '_ip' ~ fam %}
+    {%- set _ = parts.append('update @' ~ set_name ~ ' { ' ~ ('ip' if fam == 'v4' else 'ip6') ~ ' saddr limit rate ' ~ rule.rate_limit ~ ' burst ' ~ rule.burst | default(5) ~ ' packets }') %}
+{%- elif rule.rate_limit is defined %}
+    {%- set _ = parts.append('limit rate ' ~ rule.rate_limit ~ ' burst ' ~ rule.burst | default(5) ~ ' packets') %}
+{%- endif %}
 {% set suffix = '' %}
 {% if families | length > 1 %}
     {% if fam == 'v4' %}{% set suffix = ' (IPv4)' %}{% elif fam == 'v6' %}{% set suffix = ' (IPv6)' %}{% endif %}
 {% endif %}
-        {{ parts | join(' ') }}{% if rule.rate_limit is defined %} limit rate {{ rule.rate_limit }} burst {{ rule.burst | default(5) }} packets{% endif %}{% if rule.log | default(false) %} log prefix "[nftables] : {{ rule.action | default('accept') }} : {{ chain_name }} : {% if rule.protocol is defined %}{{ rule.protocol }}{% endif %} : "{% endif %}{% if rule.counter | default(false) %} counter{% endif %} {{ rule.action | default('accept') }} comment "{{ rule.comment | default('User-defined ' ~ chain_name ~ ' rule') }}{{ suffix }}"
+        {{ parts | join(' ') }}{% if rule.log | default(false) %} log prefix "[nftables] : {{ rule.action | default('accept') }} : {{ chain_name }} : {% if rule.protocol is defined %}{{ rule.protocol }}{% endif %} : "{% endif %}{% if rule.counter | default(false) %} counter{% endif %} {{ rule.action | default('accept') }} comment "{{ rule.comment | default('User-defined ' ~ chain_name ~ ' rule') }}{{ suffix }}"
 {% endfor %}
 {% endmacro %}
 
@@ -132,10 +177,19 @@
 # -----------------------------------------------------------------------------
 table inet filter {
     {% if nftables_user_defined_input_enabled | default(false) | bool %}
+{{ render_rate_limit_sets(nftables_user_defined_input_rules, 'input') -}}
+    {% endif %}
+    {% if nftables_user_defined_forward_enabled | default(false) | bool %}
+{{ render_rate_limit_sets(nftables_user_defined_forward_rules, 'forward') -}}
+    {% endif %}
+    {% if nftables_user_defined_output_enabled | default(false) | bool %}
+{{ render_rate_limit_sets(nftables_user_defined_output_rules, 'output') -}}
+    {% endif %}
+    {% if nftables_user_defined_input_enabled | default(false) | bool %}
     # Define dedicated chain for user-defined input rules
     chain user_defined_input {
         {% for rule in nftables_user_defined_input_rules | default([]) %}
-{{ render_user_rule(rule, 'input') -}}
+{{ render_user_rule(rule, 'input', loop.index) -}}
         {% endfor %}
     }
     {% endif %}
@@ -144,7 +198,7 @@ table inet filter {
     # Define dedicated chain for user-defined forward rules
     chain user_defined_forward {
         {% for rule in nftables_user_defined_forward_rules | default([]) %}
-{{ render_user_rule(rule, 'forward') -}}
+{{ render_user_rule(rule, 'forward', loop.index) -}}
         {% endfor %}
     }
     {% endif %}
@@ -153,7 +207,7 @@ table inet filter {
     # Define dedicated chain for user-defined output rules
     chain user_defined_output {
         {% for rule in nftables_user_defined_output_rules | default([]) %}
-{{ render_user_rule(rule, 'output') -}}
+{{ render_user_rule(rule, 'output', loop.index) -}}
         {% endfor %}
     }
     {% endif %}

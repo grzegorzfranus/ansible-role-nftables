@@ -17,6 +17,14 @@ argument_specs:
       # -------------------------------------------------------------------------
       # 1. General Settings
       # -------------------------------------------------------------------------
+      nftables_state:
+        description: "Desired state of the role; 'absent' stops the firewall and removes the managed files."
+        type: str
+        choices:
+          - "present"
+          - "absent"
+        default: "present"
+
       nftables_service_enabled:
         description: "Enable or disable the NFTables systemd service on boot."
         type: bool
@@ -44,6 +52,11 @@ argument_specs:
 
       nftables_ipv6_enabled:
         description: "Enable or disable IPv6 address filtering support in cluster and user-defined rules."
+        type: bool
+        default: false
+
+      nftables_dhcpv6_client_enabled:
+        description: "Allow DHCPv6 client traffic. Requires nftables_ipv6_enabled."
         type: bool
         default: false
 
@@ -355,6 +368,11 @@ argument_specs:
         type: bool
         default: false
 
+      nftables_forward_accept_dnat:
+        description: "Accept forwarded connections that were translated by a DNAT rule."
+        type: bool
+        default: false
+
       nftables_user_defined_input_rules:
         description: "List of custom user-defined input firewall rules."
         type: list
@@ -362,11 +380,11 @@ argument_specs:
         default: []
         options:
           in_interface:
-            description: "Input network interface the rule matches."
-            type: str
+            description: "Input network interface the rule matches, or a list of interfaces."
+            type: raw
           out_interface:
-            description: "Output network interface the rule matches."
-            type: str
+            description: "Output network interface the rule matches, or a list of interfaces."
+            type: raw
           source:
             description: "Source IP address, CIDR prefix, or list of addresses to match."
             type: raw
@@ -374,13 +392,29 @@ argument_specs:
             description: "Destination IP address, CIDR prefix, or list of addresses to match."
             type: raw
           protocol:
-            description: "Transport protocol the rule matches."
+            description: "IP protocol the rule matches."
             type: str
             choices:
               - "tcp"
               - "udp"
+              - "sctp"
+              - "icmp"
+              - "icmpv6"
+              - "igmp"
+              - "ipip"
+              - "gre"
+              - "esp"
+              - "ah"
+              - "ospf"
+              - "vrrp"
           port:
             description: "Destination port, range, or comma-separated list of ports the rule matches."
+            type: str
+          source_port:
+            description: "Source port, range, or comma-separated list of ports the rule matches."
+            type: str
+          icmp_type:
+            description: "ICMP or ICMPv6 message type, or a comma-separated list, for the icmp and icmpv6 protocols."
             type: str
           state:
             description: "Connection tracking states the rule matches, as a comma-separated list."
@@ -391,6 +425,9 @@ argument_specs:
           burst:
             description: "Burst packet allowance applied on top of rate_limit."
             type: int
+          rate_limit_per_source:
+            description: "Apply rate_limit separately to every source address."
+            type: bool
           action:
             description: "Action to perform on matched traffic."
             type: str
@@ -416,11 +453,11 @@ argument_specs:
         default: []
         options:
           in_interface:
-            description: "Input network interface the rule matches."
-            type: str
+            description: "Input network interface the rule matches, or a list of interfaces."
+            type: raw
           out_interface:
-            description: "Output network interface the rule matches."
-            type: str
+            description: "Output network interface the rule matches, or a list of interfaces."
+            type: raw
           source:
             description: "Source IP address, CIDR prefix, or list of addresses to match."
             type: raw
@@ -428,13 +465,29 @@ argument_specs:
             description: "Destination IP address, CIDR prefix, or list of addresses to match."
             type: raw
           protocol:
-            description: "Transport protocol the rule matches."
+            description: "IP protocol the rule matches."
             type: str
             choices:
               - "tcp"
               - "udp"
+              - "sctp"
+              - "icmp"
+              - "icmpv6"
+              - "igmp"
+              - "ipip"
+              - "gre"
+              - "esp"
+              - "ah"
+              - "ospf"
+              - "vrrp"
           port:
             description: "Destination port, range, or comma-separated list of ports the rule matches."
+            type: str
+          source_port:
+            description: "Source port, range, or comma-separated list of ports the rule matches."
+            type: str
+          icmp_type:
+            description: "ICMP or ICMPv6 message type, or a comma-separated list, for the icmp and icmpv6 protocols."
             type: str
           state:
             description: "Connection tracking states the rule matches, as a comma-separated list."
@@ -445,6 +498,9 @@ argument_specs:
           burst:
             description: "Burst packet allowance applied on top of rate_limit."
             type: int
+          rate_limit_per_source:
+            description: "Apply rate_limit separately to every source address."
+            type: bool
           action:
             description: "Action to perform on matched traffic."
             type: str
@@ -470,11 +526,11 @@ argument_specs:
         default: []
         options:
           in_interface:
-            description: "Input network interface the rule matches."
-            type: str
+            description: "Input network interface the rule matches, or a list of interfaces."
+            type: raw
           out_interface:
-            description: "Output network interface the rule matches."
-            type: str
+            description: "Output network interface the rule matches, or a list of interfaces."
+            type: raw
           source:
             description: "Source IP address, CIDR prefix, or list of addresses to match."
             type: raw
@@ -482,13 +538,29 @@ argument_specs:
             description: "Destination IP address, CIDR prefix, or list of addresses to match."
             type: raw
           protocol:
-            description: "Transport protocol the rule matches."
+            description: "IP protocol the rule matches."
             type: str
             choices:
               - "tcp"
               - "udp"
+              - "sctp"
+              - "icmp"
+              - "icmpv6"
+              - "igmp"
+              - "ipip"
+              - "gre"
+              - "esp"
+              - "ah"
+              - "ospf"
+              - "vrrp"
           port:
             description: "Destination port, range, or comma-separated list of ports the rule matches."
+            type: str
+          source_port:
+            description: "Source port, range, or comma-separated list of ports the rule matches."
+            type: str
+          icmp_type:
+            description: "ICMP or ICMPv6 message type, or a comma-separated list, for the icmp and icmpv6 protocols."
             type: str
           state:
             description: "Connection tracking states the rule matches, as a comma-separated list."
@@ -499,6 +571,9 @@ argument_specs:
           burst:
             description: "Burst packet allowance applied on top of rate_limit."
             type: int
+          rate_limit_per_source:
+            description: "Apply rate_limit separately to every source address."
+            type: bool
           action:
             description: "Action to perform on matched traffic."
             type: str
@@ -550,11 +625,11 @@ argument_specs:
               - "snat"
               - "masquerade"
           in_interface:
-            description: "Input network interface the rule matches."
-            type: str
+            description: "Input network interface the rule matches, or a list of interfaces."
+            type: raw
           out_interface:
-            description: "Output network interface the rule matches."
-            type: str
+            description: "Output network interface the rule matches, or a list of interfaces."
+            type: raw
           source:
             description: "Source IP address, CIDR prefix, or list of addresses to match."
             type: raw
@@ -601,11 +676,11 @@ argument_specs:
               - "snat"
               - "masquerade"
           in_interface:
-            description: "Input network interface the rule matches."
-            type: str
+            description: "Input network interface the rule matches, or a list of interfaces."
+            type: raw
           out_interface:
-            description: "Output network interface the rule matches."
-            type: str
+            description: "Output network interface the rule matches, or a list of interfaces."
+            type: raw
           source:
             description: "Source IP address, CIDR prefix, or list of addresses to match."
             type: raw
@@ -652,11 +727,11 @@ argument_specs:
               - "snat"
               - "masquerade"
           in_interface:
-            description: "Input network interface the rule matches."
-            type: str
+            description: "Input network interface the rule matches, or a list of interfaces."
+            type: raw
           out_interface:
-            description: "Output network interface the rule matches."
-            type: str
+            description: "Output network interface the rule matches, or a list of interfaces."
+            type: raw
           source:
             description: "Source IP address, CIDR prefix, or list of addresses to match."
             type: raw
@@ -687,3 +762,34 @@ argument_specs:
           comment:
             description: "Descriptive comment rendered into the ruleset."
             type: str
+
+      # -------------------------------------------------------------------------
+      # 9. Management Access & Rollback
+      # -------------------------------------------------------------------------
+      nftables_management_access_enabled:
+        description: "Accept management connections before cluster and user-defined rules are evaluated."
+        type: bool
+        default: false
+
+      nftables_management_access_ports:
+        description: "TCP ports of the management access rule."
+        type: list
+        elements: int
+        default:
+          - 22
+
+      nftables_management_access_sources:
+        description: "Addresses allowed to use the management access rule; an empty list allows every address."
+        type: list
+        elements: str
+        default: []
+
+      nftables_rollback_enabled:
+        description: "Restore the previous ruleset when Ansible cannot open a new connection after a change."
+        type: bool
+        default: true
+
+      nftables_rollback_timeout:
+        description: "Time in seconds to open a new connection before the change is rolled back."
+        type: int
+        default: 120

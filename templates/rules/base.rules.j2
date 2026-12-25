@@ -26,7 +26,7 @@ table inet filter {
 
     # Base chains for filtering
     chain input {
-        type filter hook input priority 0; policy {{ nftables_input_default_policy | default('drop') }};
+        type filter hook input priority 0; policy {{ 'accept' if nftables_input_default_policy == 'accept' else 'drop' }};
 
         # Allow loopback traffic (processed first for efficiency)
         iifname lo accept comment "Allow loopback traffic"
@@ -45,6 +45,11 @@ table inet filter {
         # Allow established/related connections
         jump existing
 
+        # Drop malformed packets and scans before any rule can accept them
+        {% if nftables_configure_security_rules | default(false) %}
+        jump security_protection
+        {% endif %}
+
         # Mandatory ICMPv6 control messages (RFC 4861 Neighbor Discovery, RFC 4443 errors).
         # Emitted only when nftables_ipv6_enabled is true: they exist to keep Neighbor
         # Discovery (ND), Multicast Listener Discovery (MLD) and Path MTU Discovery (PMTUD)
@@ -53,6 +58,29 @@ table inet filter {
         {% if nftables_ipv6_enabled | default(false) | bool %}
         icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, nd-router-advert, packet-too-big, destination-unreachable, time-exceeded, parameter-problem } counter accept comment "Allow mandatory ICMPv6 control messages"
         icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } counter accept comment "Allow MLD multicast control messages"
+        {% endif %}
+
+        # Management access, evaluated before cluster and user-defined rules so that none of
+        # them can lock the administrator out
+        {% if nftables_management_access_enabled | default(false) | bool %}
+        {% set mgmt_ports = nftables_management_access_ports | join(', ') %}
+        {% set mgmt_v4 = nftables_management_access_sources | reject('search', ':') | list %}
+        {% set mgmt_v6 = nftables_management_access_sources | select('search', ':') | list %}
+        {% if nftables_management_access_sources | length == 0 %}
+        tcp dport { {{ mgmt_ports }} } ct state new counter accept comment "Allow management access"
+        {% endif %}
+        {% if mgmt_v4 | length > 0 %}
+        ip saddr { {{ mgmt_v4 | join(', ') }} } tcp dport { {{ mgmt_ports }} } ct state new counter accept comment "Allow management access (IPv4)"
+        {% endif %}
+        {% if mgmt_v6 | length > 0 %}
+        ip6 saddr { {{ mgmt_v6 | join(', ') }} } tcp dport { {{ mgmt_ports }} } ct state new counter accept comment "Allow management access (IPv6)"
+        {% endif %}
+        {% endif %}
+
+        # DHCPv6 replies come from a link-local address, not from the multicast address the
+        # client asked, so connection tracking does not match them
+        {% if (nftables_ipv6_enabled | default(false) | bool) and (nftables_dhcpv6_client_enabled | default(false) | bool) %}
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 counter accept comment "Allow DHCPv6 client replies"
         {% endif %}
 
         # ICMP/Ping handling for input chain
@@ -70,20 +98,26 @@ table inet filter {
         jump user_defined_input
         {% endif %}
 
-        # Jump to security protection chain if enabled (evaluated after whitelists
+        # Block reserved source ranges if security rules are enabled (evaluated after whitelists
         # so trusted cluster and user-defined traffic is not blocked by bogon filtering)
         {% if nftables_configure_security_rules | default(false) %}
-        jump security_protection
+        jump reserved_ranges
         {% endif %}
 
         # Log dropped packets if enabled
         {% if nftables_log_input_dropped | default(true) %}
         limit rate {{ nftables_log_input_dropped_rate_limit | default('10/minute') }} burst {{ nftables_log_input_dropped_burst | default(10) }} packets log prefix "[nftables] : {{ nftables_input_default_policy | default('drop') }} : input : " flags all counter comment "Log dropped input packets"
         {% endif %}
+
+        # nftables has no 'reject' chain policy, so the last rule rejects what is left
+        {% if nftables_input_default_policy == 'reject' %}
+        meta l4proto tcp counter reject with tcp reset
+        counter reject with icmpx type admin-prohibited
+        {% endif %}
     }
 
     chain forward {
-        type filter hook forward priority 0; policy {{ nftables_forward_default_policy | default('drop') }};
+        type filter hook forward priority 0; policy {{ 'accept' if nftables_forward_default_policy == 'accept' else 'drop' }};
 
         # Drop every IPv6 packet when IPv6 support is disabled
         {% if not (nftables_ipv6_enabled | default(false) | bool) %}
@@ -96,10 +130,21 @@ table inet filter {
         # Allow established/related connections
         jump existing
 
+        # Drop malformed packets and scans before any rule can accept them
+        {% if nftables_configure_security_rules | default(false) %}
+        jump security_protection
+        {% endif %}
+
         # Jump to user-defined forward chain if enabled; evaluated before the docker-aware bridge
         # accepts so that user rules can also deny container traffic, unmatched packets fall through
         {% if nftables_user_defined_forward_enabled | default(false) %}
         jump user_defined_forward
+        {% endif %}
+
+        # Allow connections already translated by a DNAT rule of this role, Docker or K3s;
+        # evaluated after the user-defined forward rules so that they can still deny them
+        {% if nftables_forward_accept_dnat | default(false) | bool %}
+        ct status dnat counter accept comment "Allow connections translated by DNAT"
         {% endif %}
 
         # Allow container egress and inter-container traffic in docker-aware mode
@@ -109,19 +154,25 @@ table inet filter {
         {% endfor %}
         {% endif %}
 
-        # Jump to security protection chain if enabled (evaluated after whitelists)
+        # Block reserved source ranges if security rules are enabled (evaluated after whitelists)
         {% if nftables_configure_security_rules | default(false) %}
-        jump security_protection
+        jump reserved_ranges
         {% endif %}
 
         # Log dropped packets if enabled
         {% if nftables_log_forward_dropped | default(true) %}
         limit rate {{ nftables_log_forward_dropped_rate_limit | default('10/minute') }} burst {{ nftables_log_forward_dropped_burst | default(10) }} packets log prefix "[nftables] : {{ nftables_forward_default_policy | default('drop') }} : forward : " flags all counter comment "Log dropped forward packets"
         {% endif %}
+
+        # nftables has no 'reject' chain policy, so the last rule rejects what is left
+        {% if nftables_forward_default_policy == 'reject' %}
+        meta l4proto tcp counter reject with tcp reset
+        counter reject with icmpx type admin-prohibited
+        {% endif %}
     }
 
     chain output {
-        type filter hook output priority 0; policy {{ nftables_output_default_policy | default('drop') }};
+        type filter hook output priority 0; policy {{ 'accept' if nftables_output_default_policy == 'accept' else 'drop' }};
 
         # Allow loopback traffic (processed first for efficiency)
         oifname lo accept comment "Allow loopback traffic"
@@ -148,6 +199,11 @@ table inet filter {
         icmpv6 type { mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } counter accept comment "Allow MLD multicast control messages"
         {% endif %}
 
+        # DHCPv6 client requests
+        {% if (nftables_ipv6_enabled | default(false) | bool) and (nftables_dhcpv6_client_enabled | default(false) | bool) %}
+        udp sport 546 udp dport 547 meta nfproto ipv6 counter accept comment "Allow DHCPv6 client requests"
+        {% endif %}
+
         # ICMP/Ping handling for output chain
         {% if nftables_ping_output.enabled | default(true) %}
         meta l4proto { icmp, ipv6-icmp } limit rate {{ nftables_ping_output.rate_limit | default('6/second') }} burst {{ nftables_ping_output.burst | default(8) }} packets {% if nftables_ping_output.log | default(false) %}log prefix "[nftables] : accept : output : icmp : "{% endif %} counter accept comment "{{ nftables_ping_output.comment | default('Allow limited ICMP/ping output') }}"
@@ -165,7 +221,13 @@ table inet filter {
 
         # Log dropped packets if enabled
         {% if nftables_log_output_dropped | default(true) %}
-        limit rate {{ nftables_log_output_dropped_rate_limit | default('10/minute') }} burst {{ nftables_log_output_dropped_burst | default(10) }} packets log prefix "[nftables] : {{ nftables_output_default_policy | default('accept') }} : output : " flags all counter comment "Log dropped output packets"
+        limit rate {{ nftables_log_output_dropped_rate_limit | default('10/minute') }} burst {{ nftables_log_output_dropped_burst | default(10) }} packets log prefix "[nftables] : {{ nftables_output_default_policy | default('drop') }} : output : " flags all counter comment "Log dropped output packets"
+        {% endif %}
+
+        # nftables has no 'reject' chain policy, so the last rule rejects what is left
+        {% if nftables_output_default_policy == 'reject' %}
+        meta l4proto tcp counter reject with tcp reset
+        counter reject with icmpx type admin-prohibited
         {% endif %}
     }
 
@@ -178,6 +240,10 @@ table inet filter {
     {% if nftables_configure_security_rules | default(false) %}
     # Define security protection chain stub for rule augmentation
     chain security_protection {
+    }
+
+    # Define reserved address ranges chain stub for rule augmentation
+    chain reserved_ranges {
     }
     {% endif %}
 

@@ -4,7 +4,8 @@
 # =============================================================================
 # Orchestrates the execution of all role components in sequential order.
 #
-# Flow: include_vars → assert → prerequisites → reboot → install → configure → logrotate → acl → upgrade
+# Flow: include_vars → assert → prerequisites → install → configure → logrotate → acl → upgrade → reboot
+#       (or include_vars → assert → uninstall when nftables_state is 'absent')
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -40,65 +41,88 @@
 # -----------------------------------------------------------------------------
 - name: NFTables | prerequisites | Verify system prerequisites
   ansible.builtin.import_tasks: prerequisites.yml
+  when: nftables_state == 'present'
   tags:
     - nftables_setup
     - nftables_requirements
 
 # -----------------------------------------------------------------------------
-# 4. System Reboot (If Required)
-# -----------------------------------------------------------------------------
-- name: NFTables | reboot | Reboot system if required
-  ansible.builtin.import_tasks: reboot.yml
-  when: >
-    (nftables_reboot_required | default(false) | bool) and
-    not (ansible_facts['virtualization_type'] is defined and
-      ansible_facts['virtualization_type'] == 'docker')
-  tags:
-    - nftables_reboot
-
-# -----------------------------------------------------------------------------
-# 5. Package Installation
+# 4. Package Installation
 # -----------------------------------------------------------------------------
 - name: NFTables | install | Install NFTables package
   ansible.builtin.import_tasks: install.yml
+  when: nftables_state == 'present'
   tags:
     - nftables_setup
     - nftables_install
 
 # -----------------------------------------------------------------------------
-# 6. Service Configuration
+# 5. Log Configuration
 # -----------------------------------------------------------------------------
-- name: NFTables | configure | Configure NFTables service
+- name: NFTables | configure | Configure NFTables logging
   ansible.builtin.import_tasks: configure.yml
+  when: nftables_state == 'present'
   tags:
     - nftables_setup
     - nftables_configure
 
 # -----------------------------------------------------------------------------
-# 7. Logrotate Configuration (Optional)
+# 6. Logrotate Configuration (Optional)
 # -----------------------------------------------------------------------------
 # Ensure package installation and log directory creation occur before firewall rules and NAT redirection are applied.
 - name: NFTables | logrotate | Configure logrotate for NFTables service
   ansible.builtin.import_tasks: logrotate.yml
-  when: nftables_configure_logrotate | bool
+  when:
+    - nftables_state == 'present'
+    - nftables_configure_logrotate | bool
   tags:
     - nftables_configure
     - nftables_logrotate
 
 # -----------------------------------------------------------------------------
-# 8. Rules Configuration
+# 7. Rules Configuration and Service State
 # -----------------------------------------------------------------------------
 - name: NFTables | acl | Configure access control lists for NFTables
   ansible.builtin.import_tasks: acl.yml
+  when: nftables_state == 'present'
   tags:
+    - nftables_setup
     - nftables_configure
     - nftables_rules
 
 # -----------------------------------------------------------------------------
-# 9. Package Upgrade
+# 8. Package Upgrade
 # -----------------------------------------------------------------------------
 - name: NFTables | upgrade | Upgrade NFTables package
   ansible.builtin.import_tasks: upgrade.yml
+  when: nftables_state == 'present'
   tags:
     - nftables_upgrade
     - never
+
+# -----------------------------------------------------------------------------
+# 9. Uninstall
+# -----------------------------------------------------------------------------
+- name: NFTables | uninstall | Remove the NFTables configuration
+  ansible.builtin.import_tasks: uninstall.yml
+  when: nftables_state == 'absent'
+  tags:
+    - nftables_setup
+    - nftables_configure
+    - nftables_uninstall
+
+# -----------------------------------------------------------------------------
+# 10. System Reboot (If Required)
+# -----------------------------------------------------------------------------
+# Included dynamically, because 'meta: flush_handlers' inside does not support 'when'.
+- name: NFTables | reboot | Reboot system if required
+  ansible.builtin.include_tasks:
+    file: reboot.yml
+    apply:
+      tags:
+        - always
+  when:
+    - nftables_reboot_required | bool
+    - ansible_facts['virtualization_type'] | default('') not in ['docker', 'podman', 'container', 'containerd']
+  tags:
+    - nftables_reboot

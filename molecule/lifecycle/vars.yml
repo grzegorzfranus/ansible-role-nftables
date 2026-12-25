@@ -1,0 +1,77 @@
+---
+# =============================================================================
+# Ansible Role: NFTables - Molecule Lifecycle Scenario Variables
+# =============================================================================
+# Base configuration shared by converge.yml and verify.yml of this scenario.
+# =============================================================================
+
+nftables_ipv6_enabled: true
+nftables_dhcpv6_client_enabled: true
+nftables_input_default_policy: "reject"
+nftables_forward_default_policy: "drop"
+nftables_output_default_policy: "accept"
+nftables_forward_accept_dnat: true
+nftables_rollback_timeout: 30
+
+nftables_management_access_enabled: true
+nftables_management_access_ports: [22, 2222]
+nftables_management_access_sources:
+  - "192.0.2.0/24"
+  - "2001:db8::/32"
+
+nftables_logrotate_options:
+  archive_directory_path: "/var/log/nftables"
+  frequency: "hourly"
+  count: 48
+  missingok: true
+  compress: true
+  nocreate: false
+  dateext: true
+
+nftables_nat_postrouting_enabled: true
+nftables_nat_postrouting_rules:
+  - out_interface: ["eth0", "eth1"]
+    source: "192.0.2.0/24"
+    nat_action: "masquerade"
+    comment: "NAT for LAN clients"
+
+nftables_user_defined_input_enabled: true
+nftables_user_defined_input_rules:
+  - in_interface: ["eth0", "br-*"]
+    protocol: "tcp"
+    port: "443"
+    rate_limit: "30/minute"
+    burst: 10
+    rate_limit_per_source: true
+    action: "accept"
+    comment: "HTTPS limited per source"
+  - in_interface: "bridge"
+    protocol: "udp"
+    source_port: "53"
+    port: "1024-65535"
+    action: "accept"
+    comment: "Interface named like a keyword"
+  - protocol: "icmp"
+    icmp_type: "timestamp-request, address-mask-request"
+    action: "drop"
+    comment: "Drop ICMP timestamp and mask requests"
+  - protocol: "icmpv6"
+    icmp_type: "nd-redirect"
+    action: "drop"
+    comment: "Drop ICMPv6 redirects"
+  - source: ["192.0.2.2", "192.0.2.3"]
+    protocol: "vrrp"
+    action: "accept"
+    comment: "VRRP peers"
+  - protocol: "sctp"
+    port: "3868"
+    action: "accept"
+    comment: "Diameter over SCTP"
+
+nftables_user_defined_forward_enabled: true
+nftables_user_defined_forward_rules:
+  - in_interface: "eth0"
+    out_interface: ["wg0", "wg1"]
+    protocol: "gre"
+    action: "accept"
+    comment: "GRE to the tunnels"

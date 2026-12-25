@@ -1,0 +1,68 @@
+# =============================================================================
+# Ansible Role: NFTables - Molecule Preparation Playbook
+# =============================================================================
+# This playbook prepares the test environment for Molecule testing.
+# It performs necessary system preparations before role execution:
+# - Fixes file permissions
+# - Validates system requirements
+# - Sets up required dependencies for firewall testing
+# - Loads kernel modules for NFTables
+#
+# Flow:
+# 1. Fix system file permissions
+# 2. Validate system state
+# 3. Keep rsyslog running in containers (EL 10)
+# =============================================================================
+
+---
+# -----------------------------------------------------------------------------
+# 1. System File Permissions
+# -----------------------------------------------------------------------------
+- name: molecule | Prepare
+  hosts: all
+  gather_facts: false
+
+  tasks:
+    - name: Prepare | Fix /etc/shadow permissions
+      register: etc_shadow
+      ansible.builtin.shell:
+        cmd: |
+          echo ""
+          ls -l /etc/shadow
+          chmod 0400 /etc/shadow
+          ls -l /etc/shadow
+          echo ""
+      changed_when: false
+
+    - name: Prepare | Verify shadow file permissions
+      ansible.builtin.debug:
+        var: etc_shadow.stdout
+
+    - name: Prepare | Gather distribution facts
+      ansible.builtin.setup:
+        gather_subset:
+          - "!all"
+          - "!min"
+          - distribution
+
+    # rsyslog of EL 10 drops capabilities at startup and exits when the kernel refuses it,
+    # which happens in containers on the CI runners (capng_apply=-4). With this option it
+    # reports the problem and keeps running. Real hosts do not need it.
+    - name: Prepare | Create rsyslog drop-in directory (EL 10)
+      ansible.builtin.file:
+        path: /etc/rsyslog.d
+        state: directory
+        mode: "0755"
+      when:
+        - ansible_facts['os_family'] == 'RedHat'
+        - ansible_facts['distribution_major_version'] == '10'
+
+    - name: Prepare | Keep rsyslog running without its capability setup (EL 10)
+      ansible.builtin.copy:
+        content: |
+          global(libcapng.default="off")
+        dest: /etc/rsyslog.d/00-molecule.conf
+        mode: "0644"
+      when:
+        - ansible_facts['os_family'] == 'RedHat'
+        - ansible_facts['distribution_major_version'] == '10'

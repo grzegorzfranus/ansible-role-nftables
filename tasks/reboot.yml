@@ -3,7 +3,12 @@
 # Ansible Role: NFTables - Tasks: System Reboot
 # =============================================================================
 # Manages system reboot execution, connection polling, and post-reboot delays.
+# Runs last, so that the host starts with the complete ruleset.
 # =============================================================================
+
+# Pending service restarts must not wait for a host that is going down
+- name: NFTables | reboot | Run pending handlers before the reboot
+  ansible.builtin.meta: flush_handlers
 
 - name: NFTables | reboot | Reboot system and wait until available
   become: true
